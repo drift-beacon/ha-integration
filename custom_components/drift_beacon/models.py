@@ -98,7 +98,7 @@ class Category:
 
 @dataclass(frozen=True, slots=True)
 class LiveSession:
-    """The connection user's live span session."""
+    """A live span. The hub's stream carries every member's; the state keeps the one the connection user is in."""
 
     id: str
     activity_id: str
@@ -137,7 +137,7 @@ class PinnedActivity:
 
 @dataclass(frozen=True, slots=True)
 class PointMark:
-    """A mark of a point activity by the connection user."""
+    """A mark of a point activity for the connection user, among others or alone."""
 
     id: str
     activity_id: str
@@ -603,23 +603,27 @@ class WorkspaceState:
     @classmethod
     def from_snapshot(cls, msg: dict[str, Any]) -> WorkspaceState:
         """Build the full state from a ``Snapshot`` message."""
-        live_sessions = msg.get("liveSessions") or []
+        user_id = msg["userId"]
+        # The stream is every member's: the user is in one span at most, since a start leaves the one before.
+        mine = [
+            LiveSession.from_wire(s)
+            for s in msg.get("liveSessions") or []
+            if user_id in (s.get("memberIds") or ())
+        ]
         pinned = msg.get("pinnedActivity")
         return cls(
             workspace_id=msg["workspaceId"],
             workspace_name=msg.get("workspaceName") or msg["workspaceId"],
-            user_id=msg["userId"],
-            user_name=msg.get("userName") or msg["userId"],
+            user_id=user_id,
+            user_name=msg.get("userName") or user_id,
             activities=MappingProxyType(
                 {a["id"]: Activity.from_wire(a) for a in msg.get("activities") or []}
             ),
             categories=MappingProxyType(
                 {c["id"]: Category.from_wire(c) for c in msg.get("categories") or []}
             ),
-            # Starting a session ends the member's others, so there is at most one.
-            live_session=LiveSession.from_wire(live_sessions[0])
-            if live_sessions
-            else None,
+            # Two can meet when offline devices sync; then the one started last is the user's.
+            live_session=max(mine, key=lambda s: s.started_at) if mine else None,
             pinned=PinnedActivity.from_wire(pinned) if pinned else None,
         )
 
@@ -671,7 +675,14 @@ def apply_message(state: WorkspaceState, msg: dict[str, Any]) -> WorkspaceState:
             categories.pop(msg["categoryId"], None)
             return replace(state, categories=MappingProxyType(categories))
         case "SessionStarted":
-            return replace(state, live_session=LiveSession.from_wire(msg["session"]))
+            # Any member's span, sent again whenever its members change while it runs on.
+            session = LiveSession.from_wire(msg["session"])
+            if state.user_id in session.member_ids:
+                return replace(state, live_session=session)
+            # The user left it while it runs on for the others, or started another.
+            if state.live_session and state.live_session.id == session.id:
+                return replace(state, live_session=None)
+            return state
         case "SessionEnded":
             # Only clear the slot if it still holds the session that ended.
             if state.live_session and state.live_session.id == msg["sessionId"]:
@@ -683,9 +694,11 @@ def apply_message(state: WorkspaceState, msg: dict[str, Any]) -> WorkspaceState:
                 state, pinned=PinnedActivity.from_wire(pinned) if pinned else None
             )
         case "PointMarked":
-            return replace(
-                state, marks=(*state.marks, PointMark.from_wire(msg["session"]))
-            )
+            # Any member's mark: only the user's is theirs to report.
+            mark = PointMark.from_wire(msg["session"])
+            if state.user_id not in mark.member_ids:
+                return state
+            return replace(state, marks=(*state.marks, mark))
         case "ScheduleTriggered":
             return replace(
                 state,

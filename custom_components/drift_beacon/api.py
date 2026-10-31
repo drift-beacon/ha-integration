@@ -14,7 +14,14 @@ import aiohttp
 from homeassistant.helpers.json import json_dumps
 from yarl import URL
 
-from .const import HEARTBEAT_INTERVAL, INFO_PATH, REQUEST_TIMEOUT, STATUS_PATH, WS_PATH
+from .const import (
+    HEARTBEAT_INTERVAL,
+    HUB_CLIENT_NAME,
+    INFO_PATH,
+    REQUEST_TIMEOUT,
+    STATUS_PATH,
+    WS_PATH,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,9 +89,12 @@ def base_url(protocol: str, host: str, port: int) -> str:
 
 
 def ws_url(protocol: str, host: str, port: int) -> str:
-    """Return the WebSocket URL for the integration endpoint."""
+    """Return the WebSocket URL for the integration endpoint.
+
+    It names this client, which the hub records as the origin of the sessions it starts, stops and marks.
+    """
     scheme = "wss" if protocol == "https" else "ws"
-    return f"{scheme}://{host}:{port}{WS_PATH}"
+    return f"{scheme}://{host}:{port}{WS_PATH}?client={HUB_CLIENT_NAME}"
 
 
 async def _async_get_public_json(

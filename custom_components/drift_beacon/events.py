@@ -1,8 +1,10 @@
 """Derive Home Assistant bus events from the change between two workspace states.
 
 Events are computed from whole chunks rather than single messages: the server sends a switch
-between activities as ``SessionEnded`` then ``SessionStarted`` in one chunk, and deriving from the
-settled state turns that into one focus change instead of a stop followed by a start.
+between activities in one chunk, as ``SessionEnded`` then ``SessionStarted``, or, when others stay
+in the span the user left, a ``SessionStarted`` for it without the user and one for the new span.
+Deriving from the settled state turns either into one focus change instead of a stop followed by a
+start.
 
 Marks and schedule triggers are not derived: each comes from one message and is one event. A
 Snapshot holds neither, so a reconnect reports none.

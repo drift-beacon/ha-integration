@@ -300,6 +300,7 @@ class FakeDriftBeacon:
         if self.handshake_status is not None:
             return web.json_response({"error": "nope"}, status=self.handshake_status)
         assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+        assert request.query.getall("client") == ["home-assistant"]
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self.connections += 1

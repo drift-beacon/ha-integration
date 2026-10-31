@@ -34,6 +34,8 @@ INFO_PATH: Final = "/api/info"
 # Hubs from before /api/info answer only this; detection falls back to it.
 STATUS_PATH: Final = "/api/device/status"
 WS_PATH: Final = "/api/ws"
+# How this client names itself to the hub (`?client=`), which records it as the origin of its session writes.
+HUB_CLIENT_NAME: Final = "home-assistant"
 REQUEST_TIMEOUT: Final = 10  # seconds, per RPC and per handshake
 # A plugin command's budget on the server (10 s) plus a margin for its `timeout` answer.
 PLUGIN_COMMAND_TIMEOUT: Final = 15  # seconds

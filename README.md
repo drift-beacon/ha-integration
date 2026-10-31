@@ -177,6 +177,11 @@ activity events add `activity_id`, `activity_device_id`, `activity_name` and `co
 | `drift_beacon_schedule_triggered` | `schedule_id`, `occurrence_id`, `kind` (`once`, `recurring` or `sinceLast`), `behavior` (`pin`, `queue` or `queueBack`), `triggered_at` |
 | `drift_beacon_focus_changed`      | `state` (`live`, `pinned` or `idle`), `previous_state`, `previous_activity_id`, `initial`                                               |
 
+The session and mark events are yours: the hub tells of every member's sessions, and the integration keeps
+those you are in. `member_ids` names everyone in the session or the mark, you among them. Joining a session
+someone else started is its `drift_beacon_session_started`, and leaving one that runs on for the others is its
+`drift_beacon_session_stopped`.
+
 Focus is what you are doing right now: your live session beats the workspace's pin, whoever
 placed it, which beats nothing. It is computed after each server update, so switching
 straight from one activity to another is a single `live` → `live` change. It is also announced once when Home Assistant starts

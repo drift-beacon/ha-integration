@@ -36,13 +36,18 @@ def _state(**overrides: object) -> WorkspaceState:
 
 
 def test_snapshot_keeps_one_live_session_and_the_pin() -> None:
-    """The member has at most one live session; the pin is per user."""
+    """The member has at most one live session; the pin is the workspace's, with who placed it."""
     state = _state(
         liveSessions=[live_session("s1", "reading")],
-        pinnedActivity={"activityId": "water", "pinnedAt": "2026-09-24T09:00:00Z"},
+        pinnedActivity={
+            "activityId": "water",
+            "pinnedAt": "2026-09-24T09:00:00Z",
+            "placedBy": "user-2",
+        },
     )
     assert state.live_session.id == "s1"
     assert state.pinned.activity_id == "water"
+    assert state.pinned.placed_by == "user-2"
     assert state.activity("water").unit == "glasses"
     assert state.activity("reading").color == [51, 102, 153]
 

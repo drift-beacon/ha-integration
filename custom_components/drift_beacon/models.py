@@ -118,15 +118,21 @@ class LiveSession:
 
 @dataclass(frozen=True, slots=True)
 class PinnedActivity:
-    """The connection user's pinned activity slot."""
+    """The workspace's pinned activity slot, the same for every member."""
 
     activity_id: str
     pinned_at: str
+    # The user id of the member who pinned it, or None when a schedule did.
+    placed_by: str | None
 
     @classmethod
     def from_wire(cls, data: dict[str, Any]) -> PinnedActivity:
         """Parse an ``IntegrationPinnedActivityData`` record."""
-        return cls(activity_id=data["activityId"], pinned_at=data["pinnedAt"])
+        return cls(
+            activity_id=data["activityId"],
+            pinned_at=data["pinnedAt"],
+            placed_by=data.get("placedBy"),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +157,7 @@ class PointMark:
 
 @dataclass(frozen=True, slots=True)
 class ScheduleTrigger:
-    """One of the connection user's schedules pinning or queueing its activity."""
+    """A schedule pinning or queueing its activity: the connection user's, or any that tells everyone."""
 
     # The occurrence: the server gives a repeat of it the same id.
     id: str

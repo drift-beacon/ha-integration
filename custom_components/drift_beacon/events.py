@@ -26,6 +26,7 @@ from .const import (
     ATTR_MEMBER_IDS,
     ATTR_OCCURRENCE_ID,
     ATTR_PINNED_AT,
+    ATTR_PLACED_BY,
     ATTR_PREVIOUS_ACTIVITY_ID,
     ATTR_PREVIOUS_STATE,
     ATTR_SCHEDULE_ID,
@@ -176,6 +177,7 @@ class EventBuilder:
                             **self._base,
                             **self.activity_data(after_id, new, prev),
                             ATTR_PINNED_AT: pin_after.pinned_at,
+                            ATTR_PLACED_BY: pin_after.placed_by,
                         },
                     )
                 )

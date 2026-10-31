@@ -22,6 +22,7 @@ from .const import (
     ATTR_GOAL_TYPE,
     ATTR_MEMBER_IDS,
     ATTR_PINNED_AT,
+    ATTR_PLACED_BY,
     ATTR_SESSION_ID,
     ATTR_STARTED_AT,
     ATTR_TARGET,
@@ -208,7 +209,7 @@ class CurrentSessionSensor(WorkspaceEntity, SensorEntity):
 
 
 class PinnedActivitySensor(WorkspaceEntity, SensorEntity):
-    """Name of the connection user's pinned activity, or unknown when nothing is pinned."""
+    """Name of the workspace's pinned activity, or unknown when nothing is pinned."""
 
     _unrecorded_attributes = frozenset({ATTR_ACTIVITY_DEVICE_ID})
 
@@ -232,19 +233,22 @@ class PinnedActivitySensor(WorkspaceEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Identify the pinned activity and its device."""
+        """Identify the pinned activity, its device and who pinned it (None for a schedule)."""
         pinned = self.coordinator.data.pinned
         if pinned is None:
             return {}
-        return compact(
-            {
-                ATTR_ACTIVITY_ID: pinned.activity_id,
-                ATTR_ACTIVITY_DEVICE_ID: self.coordinator.devices.activity_device_id(
-                    pinned.activity_id
-                ),
-                ATTR_PINNED_AT: pinned.pinned_at,
-            }
-        )
+        return {
+            **compact(
+                {
+                    ATTR_ACTIVITY_ID: pinned.activity_id,
+                    ATTR_ACTIVITY_DEVICE_ID: self.coordinator.devices.activity_device_id(
+                        pinned.activity_id
+                    ),
+                    ATTR_PINNED_AT: pinned.pinned_at,
+                }
+            ),
+            ATTR_PLACED_BY: pinned.placed_by,
+        }
 
 
 class ConnectedUserSensor(WorkspaceEntity, SensorEntity):

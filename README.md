@@ -38,7 +38,9 @@ and the HTTP port is 9821 unless you changed it.
   workspace device:
   - _Session_ switch (timed activities): on while you are tracking it.
   - _Mark_ button (point activities): records one occurrence.
-  - _Pin_ switch: on while it is your pinned activity.
+  - _Pin_ switch: on while it is the workspace's pinned activity. The pin is shared by every
+    member, so it is the same whoever's account Home Assistant uses; `placed_by` is the user
+    id of the member who pinned it, or `null` when a schedule did.
   - _Progress_ sensor: completed time or mark count for the activity's progress period,
     across all workspace members; the running session is not included. Its `goal_type`
     (`duration` or `count`), `goal_progress` and `goal_target` attributes give the goal in
@@ -169,19 +171,20 @@ activity events add `activity_id`, `activity_device_id`, `activity_name` and `co
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `drift_beacon_session_started`    | `session_id`, `started_at`, `member_ids`                                                                                                |
 | `drift_beacon_session_stopped`    | `session_id`, `started_at`                                                                                                              |
-| `drift_beacon_activity_pinned`    | `pinned_at`                                                                                                                             |
+| `drift_beacon_activity_pinned`    | `pinned_at`, `placed_by`                                                                                                                |
 | `drift_beacon_activity_unpinned`  |                                                                                                                                         |
 | `drift_beacon_activity_marked`    | `session_id`, `marked_at`, `member_ids`                                                                                                 |
 | `drift_beacon_schedule_triggered` | `schedule_id`, `occurrence_id`, `kind` (`once`, `recurring` or `sinceLast`), `behavior` (`pin`, `queue` or `queueBack`), `triggered_at` |
 | `drift_beacon_focus_changed`      | `state` (`live`, `pinned` or `idle`), `previous_state`, `previous_activity_id`, `initial`                                               |
 
-Focus is what you are doing right now: a live session beats a pin, which beats nothing. It is
-computed after each server update, so switching straight from one activity to another is a
-single `live` → `live` change. It is also announced once when Home Assistant starts
+Focus is what you are doing right now: your live session beats the workspace's pin, whoever
+placed it, which beats nothing. It is computed after each server update, so switching
+straight from one activity to another is a single `live` → `live` change. It is also announced once when Home Assistant starts
 (`initial: true`), and after a reconnect if it changed while disconnected.
 
-`drift_beacon_schedule_triggered` reports one of your schedules pinning or queueing its
-activity, as it happens:
+`drift_beacon_schedule_triggered` reports a schedule pinning or queueing its activity on the
+workspace's board, as it happens: one of your own, or any member's that tells everyone in
+the workspace.
 
 - It follows the change the schedule made, so Home Assistant's state is at least as recent
   as the firing. It is the latest state, not the state at that moment: if two schedules pin
@@ -195,7 +198,7 @@ activity, as it happens:
   queue and `queueBack` to the back, and either pins instead with auto-advance on and nothing
   pinned. More values of `kind` and `behavior` can appear.
 - A schedule that skips an occurrence (its target is met, its activity is archived) sends
-  nothing, and neither do other members' schedules. Needs a Drift Beacon server with
+  nothing, and neither do other members' schedules that don't tell everyone. Needs a Drift Beacon server with
   `ScheduleTriggered` messages; with an older one the event and its trigger never fire.
 
 ## Blueprints

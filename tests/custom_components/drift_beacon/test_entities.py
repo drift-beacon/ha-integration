@@ -88,6 +88,7 @@ async def test_workspace_sensors(
             "pinnedActivity": {
                 "activityId": "water",
                 "pinnedAt": "2026-09-24T09:00:00Z",
+                "placedBy": "user-2",
             },
         },
     )
@@ -102,6 +103,9 @@ async def test_workspace_sensors(
     pinned = hass.states.get("sensor.home_pinned_activity")
     assert pinned.state == "Water"
     assert pinned.attributes["pinned_at"] == "2026-09-24T09:00:00Z"
+    # Another member's pin: the board is the workspace's.
+    assert pinned.attributes["placed_by"] == "user-2"
+    assert hass.states.get("switch.water_pin").attributes["placed_by"] == "user-2"
 
 
 async def test_progress_sensors(

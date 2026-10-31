@@ -152,7 +152,11 @@ async def test_pin_and_mark_events(
     server: FakeDriftBeacon,
 ) -> None:
     """Pins report both sides of a change; marks come from PointMarked."""
-    pinned = {"activityId": "reading", "pinnedAt": "2026-09-24T09:00:00Z"}
+    pinned = {
+        "activityId": "reading",
+        "pinnedAt": "2026-09-24T09:00:00Z",
+        "placedBy": "user-1",
+    }
     await server.push({"_tag": "PinnedActivityChanged", "pinnedActivity": pinned})
     await server.push(
         {
@@ -160,6 +164,7 @@ async def test_pin_and_mark_events(
             "pinnedActivity": {
                 "activityId": "water",
                 "pinnedAt": "2026-09-24T09:01:00Z",
+                "placedBy": None,
             },
         },
         {
@@ -174,10 +179,9 @@ async def test_pin_and_mark_events(
     )
     await wait_for(lambda: len(events[EVENT_ACTIVITY_MARKED]) == 1)
 
-    assert [e["activity_id"] for e in _data(events[EVENT_ACTIVITY_PINNED])] == [
-        "reading",
-        "water",
-    ]
+    assert [
+        (e["activity_id"], e["placed_by"]) for e in _data(events[EVENT_ACTIVITY_PINNED])
+    ] == [("reading", "user-1"), ("water", None)]
     assert [e["activity_id"] for e in _data(events[EVENT_ACTIVITY_UNPINNED])] == [
         "reading"
     ]
@@ -272,6 +276,7 @@ async def test_a_schedule_is_announced_after_what_it_did(
             "pinnedActivity": {
                 "activityId": "reading",
                 "pinnedAt": "2026-09-24T09:00:00Z",
+                "placedBy": None,
             },
         },
         _triggered("morning", "reading"),
@@ -337,6 +342,7 @@ async def test_a_reconnect_announces_no_schedule(
     server.snapshot["pinnedActivity"] = {
         "activityId": "water",
         "pinnedAt": "2026-09-24T12:00:00Z",
+        "placedBy": None,
     }
     await server.disconnect()
     await wait_for(lambda: len(events[EVENT_ACTIVITY_PINNED]) == 1)

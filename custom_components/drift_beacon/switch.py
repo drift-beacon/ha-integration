@@ -9,7 +9,13 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import ATTR_MEMBER_IDS, ATTR_PINNED_AT, ATTR_SESSION_ID, ATTR_STARTED_AT
+from .const import (
+    ATTR_MEMBER_IDS,
+    ATTR_PINNED_AT,
+    ATTR_PLACED_BY,
+    ATTR_SESSION_ID,
+    ATTR_STARTED_AT,
+)
 from .coordinator import DriftBeaconConfigEntry
 from .entity import ActivityEntity, async_setup_activity_entities, compact
 from .models import LiveSession, PinnedActivity
@@ -81,7 +87,7 @@ class SessionSwitch(ActivityEntity, SwitchEntity):
 
 
 class PinSwitch(ActivityEntity, SwitchEntity):
-    """On while this activity holds the connection user's pinned slot."""
+    """On while this activity holds the workspace's pinned slot, whoever pinned it."""
 
     role = "pin"
 
@@ -101,9 +107,11 @@ class PinSwitch(ActivityEntity, SwitchEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """When the activity was pinned."""
+        """When the activity was pinned, and by whom (None for a schedule)."""
         pinned = self._pinned
-        return {ATTR_PINNED_AT: pinned.pinned_at} if pinned else {}
+        if pinned is None:
+            return {}
+        return {ATTR_PINNED_AT: pinned.pinned_at, ATTR_PLACED_BY: pinned.placed_by}
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Pin this activity; the previous pin moves to the front of the queue."""

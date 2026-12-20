@@ -164,7 +164,7 @@ async def test_lighting_follows_focus(
         _focus("idle", None),
         _focus("live", [255, 0, 0], device="another-workspace"),
     ):
-        hass.bus.async_fire("drift_beacon_focus_changed", data)
+        hass.bus.async_fire("drift_beacon_focus_action", data)
         await hass.async_block_till_done()
 
     assert [
@@ -198,11 +198,11 @@ async def test_lighting_respects_disable_conditions(hass: HomeAssistant) -> None
             },
         ),
     )
-    hass.bus.async_fire("drift_beacon_focus_changed", _focus("live", [255, 0, 0]))
+    hass.bus.async_fire("drift_beacon_focus_action", _focus("live", [255, 0, 0]))
     await hass.async_block_till_done()
     assert calls == []
 
     hass.states.async_set("input_boolean.movie_mode", "off")
-    hass.bus.async_fire("drift_beacon_focus_changed", _focus("live", [255, 0, 0]))
+    hass.bus.async_fire("drift_beacon_focus_action", _focus("live", [255, 0, 0]))
     await hass.async_block_till_done()
     assert [call.service for call in calls] == ["turn_on"]

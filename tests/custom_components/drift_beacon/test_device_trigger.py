@@ -20,8 +20,9 @@ from .conftest import (
     WORKSPACE_ID,
     FakeDriftBeacon,
     device_for,
-    live_session,
+    live_action,
     schedule_trigger,
+    session_event,
     wait_for,
 )
 
@@ -54,6 +55,9 @@ async def test_triggers_follow_the_tracking_type(
     assert _types(reading_triggers) == {
         "session_started",
         "session_stopped",
+        "session_joined",
+        "session_left",
+        "session_removed",
         "pinned",
         "unpinned",
         "schedule_triggered",
@@ -92,9 +96,7 @@ async def test_session_started_trigger_fires_for_its_device(
             }
         },
     )
-    await server.push(
-        {"_tag": "SessionStarted", "session": live_session("s1", "reading")}
-    )
+    await server.push(live_action(session_event()))
     await wait_for(lambda: len(calls) == 1)
     assert calls[0].data["session"] == "s1"
 
@@ -120,7 +122,7 @@ async def test_schedule_triggered_trigger_fires_for_its_device(
                 "actions": {
                     "action": "test.record",
                     "data": {
-                        "occurrence": "{{ trigger.event.data.occurrence_id }}",
+                        "occurrence": "{{ trigger.event.data.event_id }}",
                         "behavior": "{{ trigger.event.data.behavior }}",
                     },
                 },
@@ -128,14 +130,19 @@ async def test_schedule_triggered_trigger_fires_for_its_device(
         },
     )
     await server.push(
-        {"_tag": "ScheduleTriggered", "trigger": schedule_trigger("hydrate", "water")},
-        {
-            "_tag": "ScheduleTriggered",
-            "trigger": schedule_trigger("morning", "reading", behavior="queue"),
-        },
+        live_action(
+            schedule_trigger("hydrate", "water"),
+            action_id="hydrate",
+            cause="schedule.fire",
+        ),
+        live_action(
+            schedule_trigger("morning", "reading", behavior="queue_front"),
+            action_id="morning",
+            cause="schedule.fire",
+        ),
     )
     await wait_for(lambda: len(calls) == 1)
-    assert calls[0].data == {"occurrence": "morning:2026-09-24", "behavior": "queue"}
+    assert calls[0].data == {"occurrence": "morning-0", "behavior": "queue_front"}
 
 
 async def test_diagnostics_redact_the_token(

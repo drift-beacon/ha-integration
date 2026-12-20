@@ -69,6 +69,9 @@
     "trigger_type": {
       "session_started": "Tracking started",
       "session_stopped": "Tracking stopped",
+      "session_joined": "Joined a session",
+      "session_left": "Left a session",
+      "session_removed": "Live session removed",
       "marked": "Marked",
       "pinned": "Pinned",
       "unpinned": "Unpinned",

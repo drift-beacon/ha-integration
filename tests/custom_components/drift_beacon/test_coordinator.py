@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -21,23 +23,31 @@ from custom_components.drift_beacon.const import (
     EVENT_ACTIVITY_MARKED,
     EVENT_ACTIVITY_PINNED,
     EVENT_ACTIVITY_UNPINNED,
-    EVENT_FOCUS_CHANGED,
+    EVENT_FOCUS_ACTION,
     EVENT_SCHEDULE_TRIGGERED,
+    EVENT_SESSION_JOINED,
+    EVENT_SESSION_LEFT,
+    EVENT_SESSION_REMOVED,
     EVENT_SESSION_STARTED,
     EVENT_SESSION_STOPPED,
     UNAVAILABLE_GRACE_PERIOD,
 )
 
 from .conftest import (
+    NOW,
+    USER_ID,
     WORKSPACE_ID,
     FakeDriftBeacon,
     activity,
     device_for,
     entity_id_for,
+    live_action,
     live_session,
     make_entry,
     make_snapshot,
     schedule_trigger,
+    session_event,
+    snapshot_activity,
     wait_for,
 )
 
@@ -50,30 +60,18 @@ def _capture(hass: HomeAssistant) -> dict[str, list[Event]]:
     return {
         name: async_capture_events(hass, name)
         for name in (
+            EVENT_SESSION_JOINED,
+            EVENT_SESSION_LEFT,
+            EVENT_SESSION_REMOVED,
             EVENT_SESSION_STARTED,
             EVENT_SESSION_STOPPED,
             EVENT_ACTIVITY_PINNED,
             EVENT_ACTIVITY_UNPINNED,
             EVENT_ACTIVITY_MARKED,
             EVENT_SCHEDULE_TRIGGERED,
-            EVENT_FOCUS_CHANGED,
+            EVENT_FOCUS_ACTION,
         )
     }
-
-
-def _data(events: list[Event]) -> list[dict[str, Any]]:
-    return [event.data for event in events]
-
-
-def _triggered(schedule_id: str, activity_id: str, **overrides: Any) -> dict[str, Any]:
-    return {
-        "_tag": "ScheduleTriggered",
-        "trigger": schedule_trigger(schedule_id, activity_id, **overrides),
-    }
-
-
-def _occurrences(events: dict[str, list[Event]]) -> list[str]:
-    return [e["occurrence_id"] for e in _data(events[EVENT_SCHEDULE_TRIGGERED])]
 
 
 @pytest.fixture
@@ -82,352 +80,292 @@ def events(hass: HomeAssistant) -> dict[str, list[Event]]:
     return _capture(hass)
 
 
-async def test_initial_focus_is_announced_once_after_start(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-) -> None:
-    """Lights resync on startup: one focus event, flagged initial, and no transitions."""
-    assert _data(events[EVENT_FOCUS_CHANGED]) == [
-        {
-            "workspace_id": WORKSPACE_ID,
-            "workspace_device_id": device_for(hass, WORKSPACE_ID).id,
-            "activity_id": None,
-            "activity_device_id": None,
-            "activity_name": None,
-            "color": None,
-            "state": "idle",
-            "previous_state": None,
-            "previous_activity_id": None,
-            "initial": True,
-        }
-    ]
-    assert not events[EVENT_SESSION_STARTED]
-
-
-async def test_switching_activity_is_one_focus_change(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """Ended+Started in one chunk: stop and start events, but a single live→live focus."""
-    await server.push(
-        {"_tag": "SessionStarted", "session": live_session("s1", "reading")}
-    )
-    await wait_for(lambda: len(events[EVENT_FOCUS_CHANGED]) == 2)
-    await server.push(
-        {
-            "_tag": "ActivityCreated",
-            "activity": activity("run", "Run", color="#ff0000"),
-        },
-    )
-    await wait_for(lambda: _device(hass, "run") is not None)
-    await server.push(
-        {"_tag": "SessionEnded", "sessionId": "s1", "activityId": "reading"},
-        {"_tag": "SessionStarted", "session": live_session("s2", "run")},
-    )
-    await wait_for(lambda: len(events[EVENT_FOCUS_CHANGED]) == 3)
-
-    focus = events[EVENT_FOCUS_CHANGED][-1].data
-    assert focus["state"] == "live"
-    assert focus["previous_state"] == "live"
-    assert focus["previous_activity_id"] == "reading"
-    assert focus["activity_id"] == "run"
-    assert focus["activity_device_id"] == _device(hass, "run").id
-    assert focus["color"] == [255, 0, 0]
-    assert focus["initial"] is False
-    assert [e["session_id"] for e in _data(events[EVENT_SESSION_STOPPED])] == ["s1"]
-    assert [e["session_id"] for e in _data(events[EVENT_SESSION_STARTED])] == [
-        "s1",
-        "s2",
-    ]
-    assert hass.states.get("switch.reading_session").state == "off"
-
-
-async def test_pin_and_mark_events(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """Pins report both sides of a change; marks come from PointMarked."""
-    pinned = {
-        "activityId": "reading",
-        "pinnedAt": "2026-09-24T09:00:00Z",
-        "placedBy": "user-1",
-    }
-    await server.push({"_tag": "PinnedActivityChanged", "pinnedActivity": pinned})
-    await server.push(
-        {
-            "_tag": "PinnedActivityChanged",
-            "pinnedActivity": {
-                "activityId": "water",
-                "pinnedAt": "2026-09-24T09:01:00Z",
-                "placedBy": None,
-            },
-        },
-        {
-            "_tag": "PointMarked",
-            "session": {
-                "id": "m1",
-                "activityId": "water",
-                "memberIds": ["user-1"],
-                "markedAt": "2026-09-24T09:02:00Z",
-            },
-        },
-    )
+async def test_real_hub_stream(hass, server, events):
+    """Replay the integration-handler-wire.test.ts capture shared with the desktop clients."""
+    path = Path(__file__).with_name("hub-wire.json")
+    snapshot, *messages = json.loads(await hass.async_add_executor_job(path.read_text))
+    server.snapshot = snapshot
+    entry = make_entry(server, workspace_id=snapshot["workspaceId"])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await server.push(*messages)
     await wait_for(lambda: len(events[EVENT_ACTIVITY_MARKED]) == 1)
-
-    assert [
-        (e["activity_id"], e["placed_by"]) for e in _data(events[EVENT_ACTIVITY_PINNED])
-    ] == [("reading", "user-1"), ("water", None)]
-    assert [e["activity_id"] for e in _data(events[EVENT_ACTIVITY_UNPINNED])] == [
-        "reading"
-    ]
-    mark = events[EVENT_ACTIVITY_MARKED][0].data
-    assert mark["activity_name"] == "Water"
-    assert mark["activity_device_id"] == _device(hass, "water").id
-    assert [e["state"] for e in _data(events[EVENT_FOCUS_CHANGED])] == [
-        "idle",
-        "pinned",
-        "pinned",
-    ]
-    assert hass.states.get("switch.water_pin").state == "on"
-    assert hass.states.get("switch.reading_pin").state == "off"
+    assert events[EVENT_ACTIVITY_MARKED][0].data["activity_name"] == "Water"
+    assert not events[EVENT_SESSION_STARTED] and not events[EVENT_SESSION_STOPPED]
+    assert not events[EVENT_FOCUS_ACTION]
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_deleting_a_live_activity_still_names_its_device(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """Events fire before the device is removed, so device triggers still match."""
+async def test_pause_and_pin_promotion_have_one_target_each(
+    events, setup_integration, server
+):
+    def pin(activity_id):
+        return {
+            "activity": snapshot_activity(activity_id),
+            "placedBy": USER_ID,
+            "pinnedAt": NOW,
+        }
+
     await server.push(
-        {"_tag": "SessionStarted", "session": live_session("s1", "reading")}
+        {"_tag": "LiveSessionUpserted", "session": live_session("s1", "reading")},
+        live_action(
+            session_event("ended", reason="stopped", endedAt=NOW),
+            {
+                "kind": "board.pin_changed",
+                "data": {"previous": None, "current": pin("reading")},
+            },
+            cause="session.pause",
+        ),
+        {"_tag": "LiveSessionRemoved", "sessionId": "s1", "activityId": "reading"},
+        live_action(
+            {
+                "kind": "board.pin_changed",
+                "data": {"previous": pin("reading"), "current": pin("water")},
+            },
+            cause="board.unpin",
+            action_id="promotion",
+        ),
+    )
+    await wait_for(lambda: len(events[EVENT_FOCUS_ACTION]) == 2)
+    assert [
+        (e.data["state"], e.data["activity_id"]) for e in events[EVENT_FOCUS_ACTION]
+    ] == [("pinned", "reading"), ("pinned", "water")]
+
+
+async def test_action_needs_readiness_for_this_workspace(
+    events, setup_integration, server
+):
+    valid = live_action(session_event())
+    foreign = live_action(session_event(), action_id="other")
+    foreign["action"]["workspaceId"] = "other"
+    await server.push(
+        {"_tag": "Snapshot", **make_snapshot()},
+        live_action(session_event(), action_id="early"),
+        {"_tag": "SubscriptionReady"},
+        foreign,
+        valid,
     )
     await wait_for(lambda: len(events[EVENT_SESSION_STARTED]) == 1)
-    device_id = _device(hass, "reading").id
-    await server.push(
-        {"_tag": "SessionEnded", "sessionId": "s1", "activityId": "reading"},
-        {"_tag": "ActivityDeleted", "activityId": "reading"},
-    )
-    await wait_for(lambda: len(events[EVENT_SESSION_STOPPED]) == 1)
-    stopped = events[EVENT_SESSION_STOPPED][0].data
-    assert stopped["activity_device_id"] == device_id
-    assert stopped["activity_name"] == "Reading"
-    assert _device(hass, "reading") is None
+    assert events[EVENT_SESSION_STARTED][0].data["action_id"] == "action"
 
 
-async def test_recolouring_the_focused_activity_updates_focus(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
+async def test_state_never_fires_automations(
+    hass: HomeAssistant, events, setup_integration, server
 ) -> None:
-    """Lights follow a colour change of whatever is live."""
+    coordinator = setup_integration.runtime_data
     await server.push(
-        {"_tag": "SessionStarted", "session": live_session("s1", "reading")}
-    )
-    await server.push(
+        {"_tag": "LiveSessionUpserted", "session": live_session("s1", "reading")},
         {
             "_tag": "ActivityUpdated",
-            "activity": activity("reading", "Reading", color="#00ff00"),
-        }
-    )
-    await wait_for(lambda: len(events[EVENT_FOCUS_CHANGED]) == 3)
-    assert events[EVENT_FOCUS_CHANGED][-1].data["color"] == [0, 255, 0]
-
-
-async def test_reconnect_delivers_what_changed_while_disconnected(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """The new snapshot is diffed against the last state, so missed transitions still fire."""
-    server.snapshot["liveSessions"] = [live_session("s9", "reading")]
-    await server.disconnect()
-    await wait_for(lambda: len(events[EVENT_SESSION_STARTED]) == 1)
-    assert server.connections == 2
-    assert events[EVENT_FOCUS_CHANGED][-1].data["state"] == "live"
-    assert hass.states.get("switch.reading_session").state == "on"
-
-
-async def test_a_schedule_is_announced_after_what_it_did(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """The trigger follows the pin it made: its event comes last and finds the pin in place."""
-    fired: list[tuple[str, str]] = []
-
-    @callback
-    def record(event: Event) -> None:
-        fired.append((event.event_type, hass.states.get("switch.reading_pin").state))
-
-    for name in (EVENT_ACTIVITY_PINNED, EVENT_FOCUS_CHANGED, EVENT_SCHEDULE_TRIGGERED):
-        hass.bus.async_listen(name, record)
-    await server.push(
+            "activity": activity("reading", "Read", color="#ffffff"),
+        },
         {
-            "_tag": "PinnedActivityChanged",
+            "_tag": "CurrentPin",
             "pinnedActivity": {
-                "activityId": "reading",
-                "pinnedAt": "2026-09-24T09:00:00Z",
-                "placedBy": None,
+                "activityId": "water",
+                "pinnedAt": NOW,
+                "placedBy": USER_ID,
             },
         },
-        _triggered("morning", "reading"),
+    )
+    await wait_for(lambda: coordinator.data.pinned is not None)
+    assert coordinator.data.focus == "live"
+    await server.push(
+        {"_tag": "LiveSessionRemoved", "sessionId": "s1", "activityId": "reading"}
+    )
+    await wait_for(lambda: coordinator.data.focus == "pinned")
+    server.snapshot["liveSessions"] = [live_session("s9", "reading")]
+    await server.disconnect()
+    await wait_for(lambda: coordinator.data.live_session is not None)
+    assert server.connections == 2
+    assert hass.states.get("switch.reading_session").state == "on"
+    assert not any(events.values())
+
+
+async def test_switch_has_one_destination_and_uses_snapshots(
+    hass, events, setup_integration, server
+):
+    await server.push(
+        live_action(
+            session_event(
+                "ended", endedAt=NOW, reason="switched", switchedToSessionId="s2"
+            ),
+            session_event("started", "s2", "run"),
+        )
+    )
+    await wait_for(lambda: len(events[EVENT_FOCUS_ACTION]) == 1)
+    assert events[EVENT_SESSION_STOPPED][0].data["event_id"] == "action-0"
+    assert events[EVENT_SESSION_STARTED][0].data["event_id"] == "action-1"
+    assert (
+        events[EVENT_SESSION_STOPPED][0].data["activity_device_id"]
+        == _device(hass, "reading").id
+    )
+    focus = events[EVENT_FOCUS_ACTION][0].data
+    assert (focus["state"], focus["activity_name"], focus["color"]) == (
+        "live",
+        "Run",
+        [51, 102, 153],
+    )
+    assert focus["action_id"] == "action"
+    assert setup_integration.runtime_data.data.focus == "idle"
+
+
+async def test_membership_is_distinct_from_session_lifetime(
+    events, setup_integration, server
+):
+    await server.push(
+        live_action(session_event(user="other"), action_id="other"),
+        live_action(
+            session_event("member_joined", memberId=USER_ID, joinedAt=NOW),
+            action_id="join",
+            cause="session.join",
+        ),
+        live_action(
+            session_event("member_left", memberId=USER_ID, leftAt=NOW, reason="left"),
+            action_id="leave",
+            cause="session.leave",
+        ),
+        live_action(
+            session_event("removed", removedAt=NOW, reason="discarded"),
+            action_id="discard",
+            cause="session.discard",
+        ),
+    )
+    await wait_for(lambda: len(events[EVENT_SESSION_REMOVED]) == 1)
+    assert not events[EVENT_SESSION_STARTED] and not events[EVENT_SESSION_STOPPED]
+    assert len(events[EVENT_SESSION_JOINED]) == len(events[EVENT_SESSION_LEFT]) == 1
+    assert [e.data["state"] for e in events[EVENT_FOCUS_ACTION]] == [
+        "live",
+        "idle",
+        "idle",
+    ]
+
+
+async def test_no_intermediate_idle_or_disruption_of_new_session(
+    events, setup_integration, server
+):
+    await server.push(
+        live_action(
+            session_event(
+                "ended", endedAt=NOW, reason="switched", switchedToSessionId=None
+            )
+        ),
+        {"_tag": "LiveSessionUpserted", "session": live_session("new", "reading")},
+        live_action(
+            session_event("ended", endedAt=NOW, reason="stopped"), action_id="stale"
+        ),
+    )
+    await wait_for(lambda: len(events[EVENT_SESSION_STOPPED]) == 2)
+    assert not events[EVENT_FOCUS_ACTION]
+
+
+async def test_marks_and_schedules_are_scoped_and_deduplicated(
+    events, setup_integration, server
+):
+    mark = live_action(
+        session_event("marked", activity_id="water"), cause="session.mark"
+    )
+    await server.push(
+        live_action(session_event("marked", user="other"), action_id="other"),
+        live_action(
+            schedule_trigger("private", "reading", recipientIds=["other"]),
+            action_id="foreign",
+        ),
+        mark,
+        mark,
+        live_action(
+            schedule_trigger("mine", "water", behavior="queue_back"),
+            action_id="queue",
+            cause="schedule.fire",
+        ),
     )
     await wait_for(lambda: len(events[EVENT_SCHEDULE_TRIGGERED]) == 1)
+    assert events[EVENT_SCHEDULE_TRIGGERED][0].data["schedule_id"] == "mine"
+    assert len(events[EVENT_ACTIVITY_MARKED]) == 1
+    assert not events[EVENT_FOCUS_ACTION]
 
-    assert _data(events[EVENT_SCHEDULE_TRIGGERED]) == [
-        {
-            "workspace_id": WORKSPACE_ID,
-            "workspace_device_id": device_for(hass, WORKSPACE_ID).id,
-            "activity_id": "reading",
-            "activity_device_id": _device(hass, "reading").id,
-            "activity_name": "Reading",
-            "color": [51, 102, 153],
-            "schedule_id": "morning",
-            "occurrence_id": "morning:2026-09-24",
-            "kind": "recurring",
-            "behavior": "pin",
-            "triggered_at": "2026-09-24T09:00:00.000Z",
+
+async def test_pin_and_schedule_at_readiness_and_reconnect(hass, server, events):
+    def pin(activity_id):
+        return {
+            "activity": snapshot_activity(activity_id),
+            "placedBy": None,
+            "pinnedAt": NOW,
         }
+
+    server.after_snapshot = [
+        live_action(
+            {
+                "kind": "board.pin_changed",
+                "data": {"previous": pin("water"), "current": pin("reading")},
+            },
+            schedule_trigger("morning", "reading"),
+            cause="schedule.fire",
+        )
     ]
-    assert fired == [
-        (EVENT_ACTIVITY_PINNED, "on"),
-        (EVENT_FOCUS_CHANGED, "on"),
-        (EVENT_SCHEDULE_TRIGGERED, "on"),
-    ]
-
-
-async def test_each_schedule_occurrence_is_announced_once(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """One event per message; an occurrence the server repeats, at once or later, is ignored."""
-    morning = _triggered("morning", "reading")
-    await server.push(
-        morning, _triggered("hydrate", "water", behavior="queueBack"), morning
-    )
-    await server.push(morning)
-    await server.push(_triggered("morning", "reading", id="morning:2026-09-25"))
-    await wait_for(lambda: "morning:2026-09-25" in _occurrences(events))
-
-    assert _occurrences(events) == [
-        "morning:2026-09-24",
-        "hydrate:2026-09-24",
-        "morning:2026-09-25",
-    ]
-    # Triggers are handed to the bus, not kept: the state the next chunk starts from has none.
-    assert setup_integration.runtime_data.data.schedule_triggers == ()
-
-
-async def test_a_reconnect_announces_no_schedule(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """A Snapshot shows the pin a schedule made while disconnected, never that it fired."""
-    await server.push(_triggered("morning", "reading"))
+    entry = make_entry(server)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
     await wait_for(lambda: len(events[EVENT_SCHEDULE_TRIGGERED]) == 1)
-
-    server.snapshot["pinnedActivity"] = {
-        "activityId": "water",
-        "pinnedAt": "2026-09-24T12:00:00Z",
-        "placedBy": None,
-    }
+    assert events[EVENT_ACTIVITY_UNPINNED][0].data["activity_id"] == "water"
+    assert events[EVENT_ACTIVITY_PINNED][0].data["activity_id"] == "reading"
+    assert events[EVENT_FOCUS_ACTION][0].data["state"] == "pinned"
+    server.snapshot["workspaceName"] = "Reconnected"
     await server.disconnect()
-    await wait_for(lambda: len(events[EVENT_ACTIVITY_PINNED]) == 1)
-    assert server.connections == 2
-    assert events[EVENT_ACTIVITY_PINNED][0].data["activity_id"] == "water"
-    assert _occurrences(events) == ["morning:2026-09-24"]
+    await wait_for(lambda: entry.runtime_data.data.workspace_name == "Reconnected")
+    assert len(events[EVENT_SCHEDULE_TRIGGERED]) == 1
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_a_schedule_firing_as_the_client_subscribes_is_announced(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """Behind the Snapshot in its chunk, a trigger is still a message of its own."""
-    server.after_snapshot = [_triggered("morning", "reading")]
-    await server.disconnect()
-    await wait_for(lambda: len(events[EVENT_SCHEDULE_TRIGGERED]) == 1)
-    assert server.connections == 2
-    trigger = events[EVENT_SCHEDULE_TRIGGERED][0].data
-    assert trigger["occurrence_id"] == "morning:2026-09-24"
-    assert trigger["activity_device_id"] == _device(hass, "reading").id
-
-
-async def test_a_schedule_of_an_activity_deleted_with_it_still_names_its_device(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """Like the other events, it fires before the device is removed, named from the older state."""
-    device_id = _device(hass, "reading").id
+async def test_new_device_and_live_action_in_same_chunk(
+    hass, events, setup_integration, server
+):
     await server.push(
-        _triggered("morning", "reading"),
-        {"_tag": "ActivityDeleted", "activityId": "reading"},
+        {"_tag": "ActivityCreated", "activity": activity("run", "Run")},
+        live_action(session_event(activity_id="run")),
     )
-    await wait_for(lambda: len(events[EVENT_SCHEDULE_TRIGGERED]) == 1)
-    trigger = events[EVENT_SCHEDULE_TRIGGERED][0].data
-    assert trigger["activity_device_id"] == device_id
-    assert trigger["activity_name"] == "Reading"
-    assert _device(hass, "reading") is None
+    await wait_for(lambda: len(events[EVENT_SESSION_STARTED]) == 1)
+    assert (
+        events[EVENT_SESSION_STARTED][0].data["activity_device_id"]
+        == _device(hass, "run").id
+    )
 
 
-async def test_schedule_kinds_and_behaviors_this_client_does_not_know_are_passed_on(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """The server can add values: they reach automations as sent, and nothing is dropped."""
+@pytest.mark.parametrize(
+    ("activity_id", "at"), [("gone", NOW), ("water", "2026-09-24T11:00:00.000Z")]
+)
+async def test_delayed_stop_does_not_use_ambiguous_pin(
+    activity_id, at, events, setup_integration, server
+):
     await server.push(
-        _triggered("lunar", "water", kind="everyFullMoon", behavior="later")
+        {
+            "_tag": "CurrentPin",
+            "pinnedActivity": {
+                "activityId": activity_id,
+                "pinnedAt": at,
+                "placedBy": USER_ID,
+            },
+        },
+        live_action(
+            session_event("ended", reason="stopped", endedAt=NOW), cause="session.stop"
+        ),
     )
-    await wait_for(lambda: len(events[EVENT_SCHEDULE_TRIGGERED]) == 1)
-    trigger = events[EVENT_SCHEDULE_TRIGGERED][0].data
-    assert (trigger["kind"], trigger["behavior"]) == ("everyFullMoon", "later")
-    assert trigger["activity_name"] == "Water"
+    await wait_for(lambda: len(events[EVENT_SESSION_STOPPED]) == 1)
+    assert not events[EVENT_FOCUS_ACTION]
 
 
-async def test_a_malformed_schedule_trigger_costs_only_itself(
-    hass: HomeAssistant,
-    events: dict[str, list[Event]],
-    setup_integration: MockConfigEntry,
-    server: FakeDriftBeacon,
-) -> None:
-    """A trigger without its fields, or with one of the wrong type, is skipped.
-
-    The connection and the triggers after it are kept, and the bad one isn't remembered as
-    announced: the same occurrence sent properly later is still announced.
-    """
-    wrong_type = _triggered("evening", "reading")
-    wrong_type["trigger"] = {**wrong_type["trigger"], "activityId": ["reading"]}
-    await server.push(
-        {"_tag": "ScheduleTriggered", "trigger": {"id": "broken"}},
-        {"_tag": "ScheduleTriggered"},
-        wrong_type,
-        _triggered("morning", "reading"),
+async def test_malformed_action_is_atomic_and_does_not_poison_following_action(
+    events, setup_integration, server
+):
+    bad = live_action(
+        session_event(),
+        schedule_trigger("morning", "reading", scheduleId=[], recipientIds=["other"]),
     )
-    await wait_for(lambda: len(events[EVENT_SCHEDULE_TRIGGERED]) == 1)
-    assert _occurrences(events) == ["morning:2026-09-24"]
+    await server.push(bad, live_action(session_event("marked", activity_id="water")))
+    await wait_for(lambda: len(events[EVENT_ACTIVITY_MARKED]) == 1)
+    assert not events[EVENT_SESSION_STARTED]
+    assert not events[EVENT_FOCUS_ACTION]
     assert server.connections == 1
-
-    await server.push(_triggered("evening", "reading"))
-    await wait_for(lambda: len(events[EVENT_SCHEDULE_TRIGGERED]) == 2)
-    assert _occurrences(events) == ["morning:2026-09-24", "evening:2026-09-24"]
 
 
 async def test_a_reconnect_to_an_address_that_now_answers_as_another_hub(
@@ -483,8 +421,8 @@ async def test_malformed_message_is_skipped_without_reconnecting(
 ) -> None:
     """One bad message must not cost the connection or the rest of its chunk."""
     await server.push(
-        {"_tag": "SessionStarted", "session": {"id": "broken"}},
-        {"_tag": "SessionStarted", "session": live_session("s1", "reading")},
+        {"_tag": "LiveSessionUpserted", "session": {"id": "broken"}},
+        {"_tag": "LiveSessionUpserted", "session": live_session("s1", "reading")},
     )
     await wait_for(lambda: hass.states.get("switch.reading_session").state == "on")
     assert server.connections == 1
@@ -499,7 +437,7 @@ async def test_garbage_frames_are_ignored(
     await server.send_raw("not json")
     await server.send_raw('{"jsonrpc":"2.0","id":-32603,"error":{"_tag":"Defect"}}')
     await server.push(
-        {"_tag": "SessionStarted", "session": live_session("s1", "reading")}
+        {"_tag": "LiveSessionUpserted", "session": live_session("s1", "reading")}
     )
     await wait_for(lambda: hass.states.get("switch.reading_session").state == "on")
     assert server.connections == 1

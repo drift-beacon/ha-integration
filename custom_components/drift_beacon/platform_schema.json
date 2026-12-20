@@ -1,0 +1,795 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "_tag": {
+      "type": "string",
+      "enum": [
+        "PlatformAction"
+      ]
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "occurredAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "actorId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "web",
+                    "mac",
+                    "hub"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "mobile"
+                  ]
+                },
+                "via": {
+                  "type": "string",
+                  "enum": [
+                    "app",
+                    "live-activity",
+                    "shortcut"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "via"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "plugin"
+                  ]
+                },
+                "pluginId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "pluginId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "integration"
+                  ]
+                },
+                "client": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?!\\s*[Kk][Ee][Yy]:)\\S[^\\r\\n]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "client"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "session.start",
+            "session.mark",
+            "session.join",
+            "session.leave",
+            "session.stop",
+            "session.pause",
+            "session.discard",
+            "activity.archive",
+            "activity.delete",
+            "board.pin",
+            "board.unpin",
+            "board.place",
+            "board.apply_layout",
+            "board.pause_pin",
+            "board.demote",
+            "board.set_auto_advance",
+            "schedule.fire"
+          ]
+        },
+        "events": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/Transition"
+            }
+          ],
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Transition"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "occurredAt",
+        "actorId",
+        "origin",
+        "cause",
+        "events"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "_tag",
+    "action"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Instant": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "ActivitySnapshot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[a-f0-9]{6}$"
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "color",
+        "icon"
+      ],
+      "additionalProperties": false
+    },
+    "MemberIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "RunningSpan": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "activity": {
+          "$ref": "#/$defs/ActivitySnapshot"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "memberIds": {
+          "$ref": "#/$defs/MemberIds"
+        },
+        "activeMemberIds": {
+          "$ref": "#/$defs/MemberIds"
+        }
+      },
+      "required": [
+        "id",
+        "activity",
+        "startedAt",
+        "memberIds",
+        "activeMemberIds"
+      ],
+      "additionalProperties": false
+    },
+    "ClosingSpan": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "activity": {
+          "$ref": "#/$defs/ActivitySnapshot"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "memberIds": {
+          "$ref": "#/$defs/MemberIds"
+        },
+        "activeMemberIdsBefore": {
+          "$ref": "#/$defs/MemberIds"
+        }
+      },
+      "required": [
+        "id",
+        "activity",
+        "startedAt",
+        "memberIds",
+        "activeMemberIdsBefore"
+      ],
+      "additionalProperties": false
+    },
+    "PinSnapshot": {
+      "type": "object",
+      "properties": {
+        "activity": {
+          "$ref": "#/$defs/ActivitySnapshot"
+        },
+        "pinnedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "placedBy": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "activity",
+        "pinnedAt",
+        "placedBy"
+      ],
+      "additionalProperties": false
+    },
+    "Transition": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "session.started"
+              ]
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "$ref": "#/$defs/RunningSpan"
+                }
+              },
+              "required": [
+                "session"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "session.marked"
+              ]
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "activity": {
+                      "$ref": "#/$defs/ActivitySnapshot"
+                    },
+                    "markedAt": {
+                      "$ref": "#/$defs/Instant"
+                    },
+                    "memberIds": {
+                      "$ref": "#/$defs/MemberIds"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "activity",
+                    "markedAt",
+                    "memberIds"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "session"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "session.member_joined"
+              ]
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "$ref": "#/$defs/RunningSpan"
+                },
+                "memberId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "joinedAt": {
+                  "$ref": "#/$defs/Instant"
+                }
+              },
+              "required": [
+                "session",
+                "memberId",
+                "joinedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "session.member_left"
+              ]
+            },
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "$ref": "#/$defs/RunningSpan"
+                    },
+                    "memberId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "leftAt": {
+                      "$ref": "#/$defs/Instant"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "left"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session",
+                    "memberId",
+                    "leftAt",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "$ref": "#/$defs/RunningSpan"
+                    },
+                    "memberId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "leftAt": {
+                      "$ref": "#/$defs/Instant"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "switched"
+                      ]
+                    },
+                    "switchedToSessionId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session",
+                    "memberId",
+                    "leftAt",
+                    "reason",
+                    "switchedToSessionId"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "session.ended"
+              ]
+            },
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "$ref": "#/$defs/ClosingSpan"
+                    },
+                    "endedAt": {
+                      "$ref": "#/$defs/Instant"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "stopped"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session",
+                    "endedAt",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "$ref": "#/$defs/ClosingSpan"
+                    },
+                    "endedAt": {
+                      "$ref": "#/$defs/Instant"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "switched"
+                      ]
+                    },
+                    "switchedToSessionId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session",
+                    "endedAt",
+                    "reason",
+                    "switchedToSessionId"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "session.removed"
+              ]
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "$ref": "#/$defs/ClosingSpan"
+                },
+                "removedAt": {
+                  "$ref": "#/$defs/Instant"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "discarded",
+                    "deleted"
+                  ]
+                }
+              },
+              "required": [
+                "session",
+                "removedAt",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "board.pin_changed"
+              ]
+            },
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "previous": {
+                      "type": "null"
+                    },
+                    "current": {
+                      "$ref": "#/$defs/PinSnapshot"
+                    }
+                  },
+                  "required": [
+                    "previous",
+                    "current"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "previous": {
+                      "$ref": "#/$defs/PinSnapshot"
+                    },
+                    "current": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/PinSnapshot"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "previous",
+                    "current"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "schedule.triggered"
+              ]
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "scheduleId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "activity": {
+                  "$ref": "#/$defs/ActivitySnapshot"
+                },
+                "timing": {
+                  "type": "string",
+                  "enum": [
+                    "once",
+                    "recurring",
+                    "since_last"
+                  ]
+                },
+                "behavior": {
+                  "type": "string",
+                  "enum": [
+                    "pin",
+                    "queue_front",
+                    "queue_back"
+                  ]
+                },
+                "recipientIds": {
+                  "$ref": "#/$defs/MemberIds"
+                }
+              },
+              "required": [
+                "scheduleId",
+                "activity",
+                "timing",
+                "behavior",
+                "recipientIds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "data"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "title": "Drift Beacon platform action v1"
+}

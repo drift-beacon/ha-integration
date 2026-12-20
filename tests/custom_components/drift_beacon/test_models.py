@@ -10,7 +10,14 @@ from custom_components.drift_beacon.models import (
     parse_color,
 )
 
-from .conftest import USER_ID, activity, live_session, make_snapshot, schedule_trigger
+from .conftest import (
+    USER_ID,
+    activity,
+    live_action,
+    live_session,
+    make_snapshot,
+    schedule_trigger,
+)
 
 
 @pytest.mark.parametrize(
@@ -77,16 +84,18 @@ def test_a_renamed_workspace_takes_its_new_name() -> None:
 
 
 def test_session_ended_only_clears_the_session_it_names() -> None:
-    """A stale SessionEnded must not clear a newer session."""
+    """A stale LiveSessionRemoved must not clear a newer session."""
     state = _state(liveSessions=[live_session("s2", "reading")])
     assert (
         apply_message(
-            state, {"_tag": "SessionEnded", "sessionId": "s1", "activityId": "reading"}
+            state,
+            {"_tag": "LiveSessionRemoved", "sessionId": "s1", "activityId": "reading"},
         )
         is state
     )
     cleared = apply_message(
-        state, {"_tag": "SessionEnded", "sessionId": "s2", "activityId": "reading"}
+        state,
+        {"_tag": "LiveSessionRemoved", "sessionId": "s2", "activityId": "reading"},
     )
     assert cleared.live_session is None
 
@@ -106,7 +115,7 @@ def _span(
 
 def _started(session_id: str, activity_id: str, *member_ids: str) -> dict:
     return {
-        "_tag": "SessionStarted",
+        "_tag": "LiveSessionUpserted",
         "session": _span(session_id, activity_id, *member_ids),
     }
 
@@ -139,19 +148,20 @@ def test_snapshot_takes_the_span_started_last_when_two_meet() -> None:
 
 
 def test_another_members_span_starting_and_ending_leaves_the_users_alone() -> None:
-    """SessionStarted and SessionEnded come for every member's spans."""
+    """LiveSessionUpserted and LiveSessionRemoved come for every member's spans."""
     state = _state(liveSessions=[live_session("s1", "reading")])
     assert apply_message(state, _started("s2", "water", "user-2")) is state
     assert (
         apply_message(
-            state, {"_tag": "SessionEnded", "sessionId": "s2", "activityId": "water"}
+            state,
+            {"_tag": "LiveSessionRemoved", "sessionId": "s2", "activityId": "water"},
         )
         is state
     )
 
 
 def test_joining_and_leaving_a_span_that_runs_on() -> None:
-    """A span's SessionStarted comes again as members join or leave; the user's view follows them."""
+    """A span's LiveSessionUpserted comes again as members join or leave; the user's view follows them."""
     state = _state(liveSessions=[_span("s1", "reading", "user-2")])
     assert state.live_session is None
     joined = apply_message(state, _started("s1", "reading", "user-2", USER_ID))
@@ -194,64 +204,10 @@ def test_activity_lifecycle_and_unknown_tags() -> None:
     assert apply_message(state, {"_tag": "LabelCreated", "label": {}}) is state
 
 
-def test_point_marks_accumulate_until_consumed() -> None:
-    """Marks are carried on the state for the coordinator to turn into events."""
-    state = apply_message(
-        _state(),
-        {
-            "_tag": "PointMarked",
-            "session": {
-                "id": "m1",
-                "activityId": "water",
-                "memberIds": ["user-1"],
-                "markedAt": "2026-09-24T10:00:00Z",
-            },
-        },
+def test_actions_never_change_workspace_state() -> None:
+    state = WorkspaceState.from_snapshot(make_snapshot())
+    assert (
+        apply_message(state, live_action(schedule_trigger("morning", "reading")))
+        is state
     )
-    assert [mark.id for mark in state.marks] == ["m1"]
-
-
-def test_only_marks_made_for_the_user_are_carried() -> None:
-    """PointMarked comes for every member's marks; the user's are the ones reported, shared ones included."""
-    state = _state()
-    for mark_id, member_ids in (
-        ("m1", ["user-2"]),
-        ("m2", []),
-        ("m3", ["user-2", USER_ID]),
-    ):
-        state = apply_message(
-            state,
-            {
-                "_tag": "PointMarked",
-                "session": {
-                    "id": mark_id,
-                    "activityId": "water",
-                    "memberIds": member_ids,
-                    "markedAt": "2026-09-24T10:00:00Z",
-                },
-            },
-        )
-    assert [mark.id for mark in state.marks] == ["m3"]
-
-
-def test_schedule_triggers_accumulate_until_consumed() -> None:
-    """Triggers are carried like marks, whatever their kind and behavior; a Snapshot has none."""
-    state = _state()
-    assert state.schedule_triggers == ()
-    for trigger in (
-        schedule_trigger("morning", "reading"),
-        schedule_trigger("lunar", "water", kind="everyFullMoon", behavior="later"),
-    ):
-        state = apply_message(state, {"_tag": "ScheduleTriggered", "trigger": trigger})
-    morning, lunar = state.schedule_triggers
-    assert (morning.id, morning.schedule_id, morning.activity_id) == (
-        "morning:2026-09-24",
-        "morning",
-        "reading",
-    )
-    assert (morning.kind, morning.behavior, morning.triggered_at) == (
-        "recurring",
-        "pin",
-        "2026-09-24T09:00:00.000Z",
-    )
-    assert (lunar.kind, lunar.behavior) == ("everyFullMoon", "later")
+    assert state.focus == "idle"

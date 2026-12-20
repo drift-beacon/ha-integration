@@ -160,51 +160,32 @@ is a new entity, and the old one is removed for good, its name and area with it.
 
 ## Triggers and events
 
-Activity devices offer device triggers: _Tracking started_, _Tracking stopped_ (timed),
-_Marked_ (point), _Pinned_, _Unpinned_ and _Schedule triggered_.
+Home Assistant subscribes to state and live actions. Entities follow the latest
+workspace state, including changes synced after a disconnect. For one-time effects,
+use the device triggers or events below. Connecting, reconnecting, editing a row
+or catching up on offline work cannot fire them.
 
-The integration fires these bus events. All carry `workspace_id` and `workspace_device_id`;
-activity events add `activity_id`, `activity_device_id`, `activity_name` and `color`
-(`[r, g, b]` or `null`).
+All events carry `workspace_id`, `workspace_device_id`, `action_id`, `cause`,
+`occurred_at`, `activity_id`, `activity_device_id`, `activity_name` and `color`
+(RGB or null). Transition events also have an `event_id`. One action can carry
+several transitions. The coordinator remembers the last 256 action IDs across reconnects.
 
-| Event                             | Extra data                                                                                                                              |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `drift_beacon_session_started`    | `session_id`, `started_at`, `member_ids`                                                                                                |
-| `drift_beacon_session_stopped`    | `session_id`, `started_at`                                                                                                              |
-| `drift_beacon_activity_pinned`    | `pinned_at`, `placed_by`                                                                                                                |
-| `drift_beacon_activity_unpinned`  |                                                                                                                                         |
-| `drift_beacon_activity_marked`    | `session_id`, `marked_at`, `member_ids`                                                                                                 |
-| `drift_beacon_schedule_triggered` | `schedule_id`, `occurrence_id`, `kind` (`once`, `recurring` or `sinceLast`), `behavior` (`pin`, `queue` or `queueBack`), `triggered_at` |
-| `drift_beacon_focus_changed`      | `state` (`live`, `pinned` or `idle`), `previous_state`, `previous_activity_id`, `initial`                                               |
+| Bus event | Fields and meaning |
+| --- | --- |
+| `drift_beacon_session_started` | A timed session starts with you active. Includes `session_id`, `started_at`, `member_ids` |
+| `drift_beacon_session_joined` | You join a running session. Adds `joined_at` |
+| `drift_beacon_session_left` | You leave a continuing session. Adds `left_at`, `reason` |
+| `drift_beacon_session_stopped` | A session you were active in ends. Adds `ended_at`, `reason` |
+| `drift_beacon_session_removed` | A session you were active in is removed. Adds `removed_at`, `reason` |
+| `drift_beacon_activity_marked` | A point mark includes you. Carries `session_id`, `marked_at`, `member_ids` |
+| `drift_beacon_activity_unpinned`, `drift_beacon_activity_pinned` | The old and new sides of a workspace pin change share an event ID. Each includes its own `pinned_at`, `placed_by` |
+| `drift_beacon_schedule_triggered` | A firing addressed to you. Includes `schedule_id`, `timing` (once, recurring or since_last), `behavior` (pin, queue_front or queue_back), `triggered_at` |
+| `drift_beacon_focus_action` | One lighting target per relevant action. Its `state` is live, pinned or idle |
 
-The session and mark events are yours: the hub tells of every member's sessions, and the integration keeps
-those you are in. `member_ids` names everyone in the session or the mark, you among them. Joining a session
-someone else started is its `drift_beacon_session_started`, and leaving one that runs on for the others is its
-`drift_beacon_session_stopped`.
-
-Focus is what you are doing right now: your live session beats the workspace's pin, whoever
-placed it, which beats nothing. It is computed after each server update, so switching
-straight from one activity to another is a single `live` → `live` change. It is also announced once when Home Assistant starts
-(`initial: true`), and after a reconnect if it changed while disconnected.
-
-`drift_beacon_schedule_triggered` reports a schedule pinning or queueing its activity on the
-workspace's board, as it happens: one of your own, or any member's that tells everyone in
-the workspace.
-
-- It follows the change the schedule made, so Home Assistant's state is at least as recent
-  as the firing. It is the latest state, not the state at that moment: if two schedules pin
-  different activities at the same instant, both events fire while the later one is pinned,
-  and only that pin fires `drift_beacon_activity_pinned`. Use `behavior` for what the
-  schedule did, and the pin switch for what is pinned now.
-- It fires once per occurrence (`occurrence_id`), and only while connected: after a
-  disconnect or a restart, Home Assistant shows the pin a schedule made in the meantime, but
-  no event says that it fired.
-- `behavior` is what the schedule does, not the outcome: `queue` adds to the front of the
-  queue and `queueBack` to the back, and either pins instead with auto-advance on and nothing
-  pinned. More values of `kind` and `behavior` can appear.
-- A schedule that skips an occurrence (its target is met, its activity is archived) sends
-  nothing, and neither do other members' schedules that don't tell everyone. Needs a Drift Beacon server with
-  `ScheduleTriggered` messages; with an older one the event and its trigger never fire.
+A schedule can change the shared pin without revealing the firing to other members.
+A switch can stop one session and start another. Use the focus action to follow
+the destination once. Activity devices expose the individual transitions as device
+triggers, according to tracking type.
 
 ## Blueprints
 
@@ -220,8 +201,8 @@ Click a button to import the blueprint into your Home Assistant.
 
   [![Import Session Controls blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdrift-beacon%2Fha-integration%2Fblob%2Fmain%2Fcustom_components%2Fdrift_beacon%2Fblueprints%2Fdrift_beacon_session_controls.yaml)
 
-- **Drift Beacon Activity Lighting**: colours lights from `drift_beacon_focus_changed` for the
-  chosen workspace. It resyncs when Home Assistant starts and after reconnecting.
+- **Drift Beacon Activity Lighting**: colours lights from `drift_beacon_focus_action` for the
+  chosen workspace. It leaves lights alone on startup and reconnect.
 
   [![Import Activity Lighting blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdrift-beacon%2Fha-integration%2Fblob%2Fmain%2Fcustom_components%2Fdrift_beacon%2Fblueprints%2Fdrift_beacon_activity_lighting.yaml)
 

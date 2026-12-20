@@ -68,18 +68,73 @@ def live_session(session_id: str, activity_id: str) -> dict[str, Any]:
     }
 
 
+NOW = "2026-09-24T10:00:00.000Z"
+
+
+def live_action(
+    *events: dict[str, Any], cause: str = "session.start", action_id: str = "action"
+) -> dict[str, Any]:
+    return {
+        "_tag": "PlatformAction",
+        "action": {
+            "id": action_id,
+            "workspaceId": WORKSPACE_ID,
+            "actorId": USER_ID,
+            "occurredAt": NOW,
+            "cause": cause,
+            "origin": {"kind": "web"},
+            "events": [
+                {"id": f"{action_id}-{i}", **event} for i, event in enumerate(events)
+            ],
+        },
+    }
+
+
+def snapshot_activity(activity_id: str) -> dict[str, Any]:
+    return {
+        "id": activity_id,
+        "name": activity_id.title(),
+        "color": "#336699",
+        "icon": "book",
+    }
+
+
+def session_event(
+    kind: str = "started",
+    session_id: str = "s1",
+    activity_id: str = "reading",
+    user: str = USER_ID,
+    **fields: Any,
+) -> dict[str, Any]:
+    session = {
+        "id": session_id,
+        "activity": snapshot_activity(activity_id),
+        "memberIds": [user],
+    }
+    if kind == "marked":
+        session["markedAt"] = NOW
+    else:
+        session["startedAt"] = NOW
+        if kind in ("ended", "removed"):
+            session["activeMemberIdsBefore"] = [user]
+        else:
+            session["activeMemberIds"] = [user] if kind != "member_left" else ["other"]
+    return {"kind": "session." + kind, "data": {"session": session, **fields}}
+
+
 def schedule_trigger(
     schedule_id: str, activity_id: str, **overrides: Any
 ) -> dict[str, Any]:
-    """A wire ``IntegrationScheduleTriggerData`` record: a daily schedule pinning its activity."""
     return {
-        "id": f"{schedule_id}:2026-09-24",
-        "scheduleId": schedule_id,
-        "activityId": activity_id,
-        "kind": "recurring",
-        "behavior": "pin",
-        "triggeredAt": "2026-09-24T09:00:00.000Z",
-        **overrides,
+        "kind": "schedule.triggered",
+        "data": {
+            "scheduleId": schedule_id,
+            "activity": snapshot_activity(activity_id),
+            "recipientIds": [USER_ID],
+            "timing": "recurring",
+            "behavior": "pin",
+            **overrides,
+        },
     }
 
 
@@ -175,8 +230,8 @@ class FakeDriftBeacon:
     """An aiohttp server on 127.0.0.1 implementing the integration endpoint.
 
     RPCs are recorded in ``calls``; ``results`` and ``errors`` script their replies, and
-    ``push`` sends a chunk to every subscriber. As on the server, a ``ScheduleTriggered``
-    reaches only the subscribers that asked for schedule events.
+    ``push`` sends a chunk to every subscriber. As on the server, a ``PlatformAction``
+    reaches only the subscribers that asked for live actions.
 
     Every TCP connection it accepts is recorded in ``accepted``, so a test can see what
     reached its plain HTTP port, not only what the integration meant to send: ``tls_hellos``
@@ -217,7 +272,7 @@ class FakeDriftBeacon:
         # Sent last in the Snapshot's chunk: what happened just as the client subscribed.
         self.after_snapshot: list[dict[str, Any]] = []
         self.subscribers: dict[web.WebSocketResponse, int] = {}
-        self._schedule_listeners: set[web.WebSocketResponse] = set()
+        self._live_listeners: set[web.WebSocketResponse] = set()
         self._replies: set[asyncio.Task[None]] = set()
         self.connections = 0
         self.handshakes = 0
@@ -312,7 +367,7 @@ class FakeDriftBeacon:
                 await self._handle(ws, frame)
         finally:
             self.subscribers.pop(ws, None)
-            self._schedule_listeners.discard(ws)
+            self._live_listeners.discard(ws)
         return ws
 
     async def _handle(self, ws: web.WebSocketResponse, frame: dict[str, Any]) -> None:
@@ -347,8 +402,9 @@ class FakeDriftBeacon:
                             "plugins": copy.deepcopy(self.plugin_values),
                         }
                     )
-            if params.get("scheduleEvents") is True:
-                self._schedule_listeners.add(ws)
+            if params.get("mode") == "both":
+                first.append({"_tag": "SubscriptionReady"})
+                self._live_listeners.add(ws)
             first.extend(self._messages_for(ws, copy.deepcopy(self.after_snapshot)))
             await ws.send_json(
                 {"jsonrpc": "2.0", "chunk": True, "id": request_id, "result": first}
@@ -414,10 +470,10 @@ class FakeDriftBeacon:
     def _messages_for(
         self, ws: web.WebSocketResponse, messages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Drop the schedule events of a subscriber that didn't ask for them."""
-        if ws in self._schedule_listeners:
+        """Drop the live actions of a subscriber that didn't ask for them."""
+        if ws in self._live_listeners:
             return messages
-        return [m for m in messages if m.get("_tag") != "ScheduleTriggered"]
+        return [m for m in messages if m.get("_tag") != "PlatformAction"]
 
     async def push(self, *messages: dict[str, Any]) -> None:
         """Send one chunk holding ``messages`` to every subscriber."""
@@ -449,7 +505,7 @@ class FakeDriftBeacon:
         for ws in list(self.subscribers):
             await ws.close()
         self.subscribers.clear()
-        self._schedule_listeners.clear()
+        self._live_listeners.clear()
 
     def calls_to(self, method: str) -> list[dict[str, Any]]:
         """Params of every call to ``method``."""

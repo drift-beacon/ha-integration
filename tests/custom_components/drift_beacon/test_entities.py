@@ -27,7 +27,7 @@ async def test_session_switch_starts_stops_and_never_restarts(
     assert server.calls_to("StartSession") == [{"activityId": "reading"}]
 
     await server.push(
-        {"_tag": "SessionStarted", "session": live_session("s1", "reading")}
+        {"_tag": "LiveSessionUpserted", "session": live_session("s1", "reading")}
     )
     await wait_for(lambda: hass.states.get("switch.reading_session").state == "on")
     state = hass.states.get("switch.reading_session")
@@ -82,9 +82,9 @@ async def test_workspace_sensors(
     assert hass.states.get("sensor.home_connected_user").state == "Rich"
 
     await server.push(
-        {"_tag": "SessionStarted", "session": live_session("s1", "reading")},
+        {"_tag": "LiveSessionUpserted", "session": live_session("s1", "reading")},
         {
-            "_tag": "PinnedActivityChanged",
+            "_tag": "CurrentPin",
             "pinnedActivity": {
                 "activityId": "water",
                 "pinnedAt": "2026-09-24T09:00:00Z",

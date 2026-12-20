@@ -486,7 +486,7 @@ async def test_a_control_is_a_select_on_the_workspace_device(
     workspace = registry.async_get("button.home_stop_session")
     assert workspace is not None and entry.device_id == workspace.device_id
     assert server.calls_to("Subscribe") == [
-        {"pluginCommands": True, "scheduleEvents": True, "pluginControls": True}
+        {"pluginCommands": True, "mode": "both", "pluginControls": True}
     ]
 
 

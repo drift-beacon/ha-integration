@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import math
 from collections import Counter
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -133,65 +133,6 @@ class PinnedActivity:
             pinned_at=data["pinnedAt"],
             placed_by=data.get("placedBy"),
         )
-
-
-@dataclass(frozen=True, slots=True)
-class PointMark:
-    """A mark of a point activity for the connection user, among others or alone."""
-
-    id: str
-    activity_id: str
-    marked_at: str
-    member_ids: tuple[str, ...]
-
-    @classmethod
-    def from_wire(cls, data: dict[str, Any]) -> PointMark:
-        """Parse an ``IntegrationPointMarkData`` record."""
-        return cls(
-            id=data["id"],
-            activity_id=data["activityId"],
-            marked_at=data["markedAt"],
-            member_ids=tuple(data.get("memberIds") or ()),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class ScheduleTrigger:
-    """A schedule pinning or queueing its activity: the connection user's, or any that tells everyone."""
-
-    # The occurrence: the server gives a repeat of it the same id.
-    id: str
-    schedule_id: str
-    activity_id: str
-    # "once", "recurring" or "sinceLast"; the server can add kinds.
-    kind: str
-    # "pin", or "queue" (front of Next) or "queueBack" (its back); the server can add behaviors.
-    behavior: str
-    triggered_at: str
-
-    @classmethod
-    def from_wire(cls, data: dict[str, Any]) -> ScheduleTrigger:
-        """Parse an ``IntegrationScheduleTriggerData`` record.
-
-        Every field must be a string: a trigger is turned into a bus event later, outside the
-        reducer's per-message error handling, so anything else is refused here. ``kind`` and
-        ``behavior`` are accepted whatever string they hold.
-        """
-        fields = {
-            name: data[key]
-            for name, key in (
-                ("id", "id"),
-                ("schedule_id", "scheduleId"),
-                ("activity_id", "activityId"),
-                ("kind", "kind"),
-                ("behavior", "behavior"),
-                ("triggered_at", "triggeredAt"),
-            )
-        }
-        for name, value in fields.items():
-            if not isinstance(value, str):
-                raise TypeError(f"{name} is not a string")
-        return cls(**fields)
 
 
 type ControlScalar = str | int | float
@@ -575,8 +516,7 @@ def control_view(
 class WorkspaceState:
     """Everything Home Assistant knows about one workspace, for the connection user.
 
-    Treated as immutable: the reducer returns a new instance, so the coordinator can diff the
-    state before and after a chunk to derive events.
+    Live actions never enter this state.
     """
 
     workspace_id: str
@@ -587,11 +527,6 @@ class WorkspaceState:
     categories: MappingProxyType[str, Category]
     live_session: LiveSession | None
     pinned: PinnedActivity | None
-    # Marks seen since the previous chunk; the coordinator turns them into events and clears them.
-    marks: tuple[PointMark, ...] = field(default=())
-    # Schedules that fired since the previous chunk, carried and cleared the same way. A Snapshot
-    # never holds any: the server sends each as it happens and never again.
-    schedule_triggers: tuple[ScheduleTrigger, ...] = field(default=())
     # The select controls the user's plugins declare (the last PluginControls), or None while
     # the server has sent none. A Snapshot holds neither this nor the values: the coordinator
     # carries both over, since only the server's next message of each kind replaces them.
@@ -627,6 +562,11 @@ class WorkspaceState:
             pinned=PinnedActivity.from_wire(pinned) if pinned else None,
         )
 
+    @property
+    def focus(self) -> Literal["live", "pinned", "idle"]:
+        """Current focus for reads, including after an offline sync."""
+        return "live" if self.live_session else "pinned" if self.pinned else "idle"
+
     def activity(self, activity_id: str | None) -> Activity | None:
         """Return an activity by id, if it is active."""
         return self.activities.get(activity_id) if activity_id else None
@@ -641,7 +581,7 @@ def _with_activity(state: WorkspaceState, activity: Activity) -> WorkspaceState:
 def apply_message(state: WorkspaceState, msg: dict[str, Any]) -> WorkspaceState:
     """Apply one incremental stream message and return the new state.
 
-    Unknown tags are ignored so the server can add messages without breaking older clients.
+    Only state messages belong to the reducer.
     """
     match msg.get("_tag"):
         case "WorkspaceUpdated":
@@ -674,7 +614,7 @@ def apply_message(state: WorkspaceState, msg: dict[str, Any]) -> WorkspaceState:
             categories = dict(state.categories)
             categories.pop(msg["categoryId"], None)
             return replace(state, categories=MappingProxyType(categories))
-        case "SessionStarted":
+        case "LiveSessionUpserted":
             # Any member's span, sent again whenever its members change while it runs on.
             session = LiveSession.from_wire(msg["session"])
             if state.user_id in session.member_ids:
@@ -683,29 +623,15 @@ def apply_message(state: WorkspaceState, msg: dict[str, Any]) -> WorkspaceState:
             if state.live_session and state.live_session.id == session.id:
                 return replace(state, live_session=None)
             return state
-        case "SessionEnded":
+        case "LiveSessionRemoved":
             # Only clear the slot if it still holds the session that ended.
             if state.live_session and state.live_session.id == msg["sessionId"]:
                 return replace(state, live_session=None)
             return state
-        case "PinnedActivityChanged":
+        case "CurrentPin":
             pinned = msg.get("pinnedActivity")
             return replace(
                 state, pinned=PinnedActivity.from_wire(pinned) if pinned else None
-            )
-        case "PointMarked":
-            # Any member's mark: only the user's is theirs to report.
-            mark = PointMark.from_wire(msg["session"])
-            if state.user_id not in mark.member_ids:
-                return state
-            return replace(state, marks=(*state.marks, mark))
-        case "ScheduleTriggered":
-            return replace(
-                state,
-                schedule_triggers=(
-                    *state.schedule_triggers,
-                    ScheduleTrigger.from_wire(msg["trigger"]),
-                ),
             )
         case "PluginControls":
             # Each one replaces the catalogue. The same one again changes nothing.

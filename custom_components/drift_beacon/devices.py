@@ -85,6 +85,15 @@ class DeviceManager:
             identifier, self._entry.entry_id
         )
 
+    @callback
+    def async_register_activity(self, activity: Activity) -> str:
+        """Resolve a newly seen activity for a simultaneous live action."""
+        device = dr.async_get(self._hass).async_get_or_create(
+            config_entry_id=self._entry.entry_id,
+            **self.activity_device_info(activity),
+        )
+        return device.id
+
     def activity_device_id(self, activity_id: str) -> str | None:
         """Return the registry id of an activity's device, if it exists."""
         device = self._device(self.activity_identifier(activity_id))

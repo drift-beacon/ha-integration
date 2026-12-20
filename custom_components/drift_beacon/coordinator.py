@@ -13,7 +13,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_VERIFY_SSL
-from homeassistant.core import CALLBACK_TYPE, CoreState, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
@@ -23,7 +23,6 @@ from homeassistant.exceptions import (
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
-from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util.hass_dict import HassKey
 
@@ -41,6 +40,8 @@ from .api import (
     hub_id_of,
 )
 from .const import (
+    ATTR_ACTIVITY_DEVICE_ID,
+    ATTR_ACTIVITY_ID,
     CONF_API_TOKEN,
     CONF_HTTPS_PORT,
     CONF_HUB_ID,
@@ -59,8 +60,8 @@ from .const import (
     WORKSPACE_MISSING_RETRY_DELAY,
 )
 from .devices import DeviceManager
-from .events import EventBuilder, Focus, focus_of
-from .models import PointMark, ScheduleTrigger, WorkspaceState, apply_message
+from .events import Event, EventBuilder, action_validator
+from .models import WorkspaceState, apply_message
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,8 +69,7 @@ type DriftBeaconConfigEntry = ConfigEntry[DriftBeaconCoordinator]
 
 ISSUE_WORKSPACE_NOT_FOUND = "workspace_not_found"
 
-# How many schedule occurrences are remembered, to announce one the server repeats only once.
-REMEMBERED_OCCURRENCES = 256
+REMEMBERED_ACTIONS = 256
 
 # Entries whose address answers as another hub, already logged as a warning: once until the
 # entry connects again, not at every retry of its setup (each setup makes a new coordinator).
@@ -114,9 +114,8 @@ class DriftBeaconCoordinator(DataUpdateCoordinator[WorkspaceState]):
         self._client: DriftBeaconClient | None = None
         self._stream: AsyncIterator[list[dict[str, Any]]] | None = None
         self._cancel_unavailable: CALLBACK_TYPE | None = None
-        self._last_focus: Focus | None = None
-        # Ids of the schedule occurrences already announced, across reconnects.
-        self._announced_occurrences: deque[str] = deque(maxlen=REMEMBERED_OCCURRENCES)
+        self._live_ready = False
+        self._announced: deque[str] = deque(maxlen=REMEMBERED_ACTIONS)
         self._closing = False
         # Where the workspace's plugin commands go (the entry's setup sets it).
         self.on_plugin_commands: Callable[[list[Any]], None] | None = None
@@ -135,6 +134,7 @@ class DriftBeaconCoordinator(DataUpdateCoordinator[WorkspaceState]):
 
         Raises the config entry exceptions Home Assistant expects from setup.
         """
+        await self.hass.async_add_executor_job(action_validator)
         try:
             await self._async_open()
         except (DriftBeaconAuthError, IdentityMismatchError) as err:
@@ -166,9 +166,6 @@ class DriftBeaconCoordinator(DataUpdateCoordinator[WorkspaceState]):
                 translation_placeholders={"error": str(err) or type(err).__name__},
             ) from err
 
-        self.config_entry.async_on_unload(
-            async_at_started(self.hass, self._async_fire_initial_focus)
-        )
         self.config_entry.async_create_background_task(
             self.hass, self._async_run(), f"{DOMAIN} {self.workspace_id} connection"
         )
@@ -262,9 +259,7 @@ class DriftBeaconCoordinator(DataUpdateCoordinator[WorkspaceState]):
         client = self._new_client()
         try:
             await client.connect()
-            stream = client.subscribe(
-                plugin_commands=True, schedule_events=True, plugin_controls=True
-            )
+            stream = client.subscribe(plugin_commands=True, plugin_controls=True)
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 first = await anext(stream)
             if not first or first[0].get("_tag") != "Snapshot":
@@ -408,9 +403,11 @@ class DriftBeaconCoordinator(DataUpdateCoordinator[WorkspaceState]):
         state = prev
         full = False
         commands: list[Any] | None = None
+        events: list[Event] = []
         for msg in messages:
             try:
                 if msg.get("_tag") == "Snapshot":
+                    self._live_ready = False
                     self._check_identity(msg)
                     held = state
                     state = WorkspaceState.from_snapshot(msg)
@@ -423,6 +420,15 @@ class DriftBeaconCoordinator(DataUpdateCoordinator[WorkspaceState]):
                             plugin_values=held.plugin_values,
                         )
                     full = True
+                elif msg.get("_tag") == "SubscriptionReady":
+                    self._live_ready = state is not None
+                elif msg.get("_tag") == "PlatformAction":
+                    if self._live_ready and state is not None:
+                        action = msg["action"]
+                        if action["id"] not in self._announced:
+                            # Build the entire action before publishing any part of it.
+                            events.extend(self._events.for_action(msg, state))
+                            self._announced.append(action["id"])
                 elif msg.get("_tag") == "PluginCommands":
                     listed = msg["commands"]
                     if not isinstance(listed, list):
@@ -440,18 +446,23 @@ class DriftBeaconCoordinator(DataUpdateCoordinator[WorkspaceState]):
         if state is None:
             return
 
-        marks, triggers = state.marks, state.schedule_triggers
-        if marks or triggers:
-            state = replace(state, marks=(), schedule_triggers=())
         self._cancel_unavailable_timer()
         if state is not prev or not self.last_update_success:
             self.async_set_updated_data(state)
         # Events first: they look up device ids that the sync may remove.
-        self._async_fire_events(prev, state, marks)
-        self._async_fire_schedule_triggers(prev, state, triggers)
+        for name, data in events:
+            # An activity can first appear in this chunk, before its entities
+            # have registered. Reuse the same device identifiers as the entities.
+            if not data[ATTR_ACTIVITY_DEVICE_ID] and (
+                activity := state.activity(data[ATTR_ACTIVITY_ID])
+            ):
+                data[ATTR_ACTIVITY_DEVICE_ID] = self.devices.async_register_activity(
+                    activity
+                )
+            self.hass.bus.async_fire(name, data)
         self.devices.async_sync(prev, state, full=full)
         self._async_sync_title(prev, state, full=full)
-        # A chunk without a list (an older server, or one that doesn't know it yet) keeps the last.
+        # Keep the catalogue until another one arrives.
         if commands is not None and self.on_plugin_commands is not None:
             try:
                 self.on_plugin_commands(commands)
@@ -474,71 +485,6 @@ class DriftBeaconCoordinator(DataUpdateCoordinator[WorkspaceState]):
         if name in (self.workspace_id, self.config_entry.title):
             return
         self.hass.config_entries.async_update_entry(self.config_entry, title=name)
-
-    @callback
-    def _async_fire_events(
-        self,
-        prev: WorkspaceState | None,
-        state: WorkspaceState,
-        marks: tuple[PointMark, ...],
-    ) -> None:
-        for event_type, data in self._events.transitions(prev, state, marks):
-            self.hass.bus.async_fire(event_type, data)
-        if self.hass.state is not CoreState.running:
-            # The first focus is announced once Home Assistant has started, when automations
-            # are listening (see _async_fire_initial_focus).
-            return
-        focus = focus_of(state)
-        if self._last_focus is None or focus != self._last_focus:
-            self.hass.bus.async_fire(
-                *self._events.focus_changed(
-                    focus,
-                    self._last_focus,
-                    state,
-                    initial=self._last_focus is None,
-                )
-            )
-            self._last_focus = focus
-
-    @callback
-    def _async_fire_schedule_triggers(
-        self,
-        prev: WorkspaceState | None,
-        state: WorkspaceState,
-        triggers: tuple[ScheduleTrigger, ...],
-    ) -> None:
-        """Announce the schedules that fired: once per occurrence, and only from a message.
-
-        Nothing here is derived from state, so a reconnect's Snapshot announces none. They go
-        last because the server sends a trigger after the changes it made: the events for those
-        have fired by now, in this chunk or an earlier one.
-        """
-        for trigger in triggers:
-            if trigger.id in self._announced_occurrences:
-                _LOGGER.debug("Ignoring repeated schedule occurrence %s", trigger.id)
-                continue
-            try:
-                event = self._events.schedule_triggered(trigger, state, prev)
-            except Exception:
-                # One trigger that can't be announced must not cost the ones after it, and isn't
-                # remembered as announced.
-                _LOGGER.exception(
-                    "Could not announce schedule occurrence %s", trigger.id
-                )
-                continue
-            self._announced_occurrences.append(trigger.id)
-            self.hass.bus.async_fire(*event)
-
-    @callback
-    def _async_fire_initial_focus(self, _hass: HomeAssistant) -> None:
-        """Announce the current focus once, so lights resync after a restart."""
-        if self.data is None or self._last_focus is not None:
-            return
-        focus = focus_of(self.data)
-        self.hass.bus.async_fire(
-            *self._events.focus_changed(focus, None, self.data, initial=True)
-        )
-        self._last_focus = focus
 
     # ------------------------------------------------------------------
     # Actions

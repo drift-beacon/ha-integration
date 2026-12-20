@@ -12,11 +12,16 @@ From the repository root (the plugin version pins Home Assistant 2026.9.3 and ne
 ```sh
 uv run --no-project --python 3.14 \
   --with pytest-homeassistant-custom-component==0.13.366 \
+  --with jsonschema==4.25.1 \
   env PYTHONPATH=. pytest -q tests
 ```
 
 `pyproject.toml` holds the pytest settings (`asyncio_mode = "auto"` is required by the
 plugin). Add `-k <name>` to select tests, or a file path to run one module.
+
+When the platform contract changes, copy the generated schema from
+`core/packages/platform-contract/schema.json` to `custom_components/drift_beacon/platform_schema.json`.
+The wire regression uses the same `hub-wire.json` capture as Stream Deck.
 
 ## Layout
 

@@ -87,7 +87,7 @@ max_exceeded: silent
 
 triggers:
   - trigger: event
-    event_type: drift_beacon_focus_changed
+    event_type: drift_beacon_focus_action
     event_data:
       workspace_device_id: !input workspace
 

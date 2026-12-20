@@ -1,0 +1,394 @@
+[
+  {
+    "_tag": "Snapshot",
+    "workspaceId": "integration-ws-7155aa59-0087-4872-bec8-e2b1d2706eb1",
+    "workspaceName": "Personal",
+    "userId": "user-1",
+    "userName": "Rich",
+    "activities": [
+      {
+        "id": "c776922a-e08c-4ed9-b48a-58c8e8720aaf",
+        "name": "Read",
+        "description": null,
+        "categoryId": "440a8d64-67f5-4c1b-b53b-7d4086dd3ff6",
+        "labelIds": [
+          "b4b04324-59ff-4e7d-8800-54a97533d56d"
+        ],
+        "sortOrder": 0,
+        "color": "#22c55e",
+        "icon": "book",
+        "trackingType": "span",
+        "archived": false,
+        "unit": null,
+        "progress": {
+          "current": 0,
+          "target": null
+        },
+        "goal": null,
+        "goalProgress": null,
+        "period": "day",
+        "showCumulativeTimer": false,
+        "lastOccurredAt": null,
+        "storedColor": "#6b7280",
+        "useCategoryColor": true,
+        "goalSettings": {
+          "enabled": false,
+          "duration": 3600,
+          "count": 1,
+          "spanTargetType": "duration"
+        }
+      },
+      {
+        "id": "4f0ba3c2-eb2b-42a1-87cf-5a5dd58f0999",
+        "name": "Water",
+        "description": null,
+        "categoryId": null,
+        "labelIds": [],
+        "sortOrder": 0,
+        "color": "#6b7280",
+        "icon": "test",
+        "trackingType": "point",
+        "archived": false,
+        "unit": null,
+        "progress": {
+          "current": 0,
+          "target": null
+        },
+        "goal": null,
+        "goalProgress": null,
+        "period": "day",
+        "showCumulativeTimer": false,
+        "lastOccurredAt": null,
+        "storedColor": "#6b7280",
+        "useCategoryColor": true,
+        "goalSettings": {
+          "enabled": false,
+          "duration": 60,
+          "count": 1,
+          "spanTargetType": "duration"
+        }
+      },
+      {
+        "id": "e5ee396a-7bf0-4512-a682-d604307e15e8",
+        "name": "Exercise",
+        "description": null,
+        "categoryId": null,
+        "labelIds": [],
+        "sortOrder": 0,
+        "color": "#6b7280",
+        "icon": "test",
+        "trackingType": "span",
+        "archived": false,
+        "unit": null,
+        "progress": {
+          "current": 0,
+          "target": null
+        },
+        "goal": null,
+        "goalProgress": null,
+        "period": "day",
+        "showCumulativeTimer": false,
+        "lastOccurredAt": null,
+        "storedColor": "#6b7280",
+        "useCategoryColor": true,
+        "goalSettings": {
+          "enabled": false,
+          "duration": 3600,
+          "count": 1,
+          "spanTargetType": "duration"
+        }
+      },
+      {
+        "id": "91288903-4bc3-43fe-a7a7-bc15fd925f62",
+        "name": "Write",
+        "description": null,
+        "categoryId": null,
+        "labelIds": [],
+        "sortOrder": 0,
+        "color": "#6b7280",
+        "icon": "test",
+        "trackingType": "span",
+        "archived": false,
+        "unit": null,
+        "progress": {
+          "current": 0,
+          "target": null
+        },
+        "goal": null,
+        "goalProgress": null,
+        "period": "day",
+        "showCumulativeTimer": false,
+        "lastOccurredAt": null,
+        "storedColor": "#6b7280",
+        "useCategoryColor": true,
+        "goalSettings": {
+          "enabled": false,
+          "duration": 3600,
+          "count": 1,
+          "spanTargetType": "duration"
+        }
+      }
+    ],
+    "categories": [
+      {
+        "id": "440a8d64-67f5-4c1b-b53b-7d4086dd3ff6",
+        "name": "Health",
+        "color": "#22c55e",
+        "icon": "heart",
+        "sortOrder": 0,
+        "description": null,
+        "storedColor": "#22c55e"
+      }
+    ],
+    "labels": [
+      {
+        "id": "b4b04324-59ff-4e7d-8800-54a97533d56d",
+        "name": "Morning",
+        "color": "#ef4444",
+        "icon": null,
+        "description": null,
+        "viewMode": "compact",
+        "storedColor": "#ef4444"
+      }
+    ],
+    "liveSessions": [
+      {
+        "id": "01c8d910-ae53-4601-92e8-23daaaed2d7a",
+        "activityId": "e5ee396a-7bf0-4512-a682-d604307e15e8",
+        "memberIds": [
+          "user-1"
+        ],
+        "startTime": "2026-12-20T14:02:18.104Z"
+      }
+    ],
+    "pinnedActivity": {
+      "activityId": "c776922a-e08c-4ed9-b48a-58c8e8720aaf",
+      "pinnedAt": "2026-12-20T14:02:18.107Z",
+      "placedBy": "user-1"
+    },
+    "queuedActivities": [
+      {
+        "id": "4f0ba3c2-eb2b-42a1-87cf-5a5dd58f0999",
+        "activityId": "4f0ba3c2-eb2b-42a1-87cf-5a5dd58f0999",
+        "sortOrder": 0,
+        "createdBy": "integration"
+      }
+    ],
+    "queueAutoAdvanceEnabled": true,
+    "laterActivities": [
+      {
+        "id": "e5ee396a-7bf0-4512-a682-d604307e15e8",
+        "activityId": "e5ee396a-7bf0-4512-a682-d604307e15e8",
+        "sortOrder": 0,
+        "createdBy": "user"
+      }
+    ]
+  },
+  {
+    "_tag": "SubscriptionReady"
+  },
+  {
+    "_tag": "ActivityUpdated",
+    "activity": {
+      "id": "4f0ba3c2-eb2b-42a1-87cf-5a5dd58f0999",
+      "name": "Water",
+      "description": null,
+      "categoryId": null,
+      "labelIds": [],
+      "sortOrder": 0,
+      "color": "#6b7280",
+      "icon": "test",
+      "trackingType": "point",
+      "archived": false,
+      "unit": null,
+      "progress": {
+        "current": 1,
+        "target": null
+      },
+      "goal": null,
+      "goalProgress": null,
+      "period": "day",
+      "showCumulativeTimer": false,
+      "lastOccurredAt": "2026-12-20T14:02:18.121Z",
+      "storedColor": "#6b7280",
+      "useCategoryColor": true,
+      "goalSettings": {
+        "enabled": false,
+        "duration": 60,
+        "count": 1,
+        "spanTargetType": "duration"
+      }
+    }
+  },
+  {
+    "_tag": "QueuedActivityDeleted",
+    "queuedActivityId": "4f0ba3c2-eb2b-42a1-87cf-5a5dd58f0999"
+  },
+  {
+    "_tag": "ActivityCreated",
+    "activity": {
+      "id": "394e971e-6936-4855-b7fb-05221d2d394a",
+      "name": "Draw",
+      "description": null,
+      "categoryId": null,
+      "labelIds": [],
+      "sortOrder": 0,
+      "color": "#6b7280",
+      "icon": "test",
+      "trackingType": "span",
+      "archived": false,
+      "unit": null,
+      "progress": {
+        "current": 0,
+        "target": null
+      },
+      "goal": null,
+      "goalProgress": null,
+      "period": "day",
+      "showCumulativeTimer": false,
+      "lastOccurredAt": null,
+      "storedColor": "#6b7280",
+      "useCategoryColor": true,
+      "goalSettings": {
+        "enabled": false,
+        "duration": 3600,
+        "count": 1,
+        "spanTargetType": "duration"
+      }
+    }
+  },
+  {
+    "_tag": "CurrentPin",
+    "pinnedActivity": {
+      "activityId": "394e971e-6936-4855-b7fb-05221d2d394a",
+      "pinnedAt": "2026-12-20T14:02:18.126Z",
+      "placedBy": "user-1"
+    }
+  },
+  {
+    "_tag": "QueuedActivityCreated",
+    "queuedActivity": {
+      "id": "c776922a-e08c-4ed9-b48a-58c8e8720aaf",
+      "activityId": "c776922a-e08c-4ed9-b48a-58c8e8720aaf",
+      "sortOrder": 0,
+      "createdBy": "user"
+    }
+  },
+  {
+    "_tag": "LiveSessionRemoved",
+    "sessionId": "01c8d910-ae53-4601-92e8-23daaaed2d7a",
+    "activityId": "e5ee396a-7bf0-4512-a682-d604307e15e8"
+  },
+  {
+    "_tag": "LiveSessionUpserted",
+    "session": {
+      "id": "2f35e8fe-1dba-42f3-9087-ddf0a72df75d",
+      "activityId": "91288903-4bc3-43fe-a7a7-bc15fd925f62",
+      "memberIds": [
+        "user-1"
+      ],
+      "startTime": "2026-12-20T14:02:18.127Z"
+    }
+  },
+  {
+    "_tag": "ActivityUpdated",
+    "activity": {
+      "id": "e5ee396a-7bf0-4512-a682-d604307e15e8",
+      "name": "Exercise",
+      "description": null,
+      "categoryId": null,
+      "labelIds": [],
+      "sortOrder": 0,
+      "color": "#6b7280",
+      "icon": "test",
+      "trackingType": "span",
+      "archived": false,
+      "unit": null,
+      "progress": {
+        "current": 0.023,
+        "target": null
+      },
+      "goal": null,
+      "goalProgress": null,
+      "period": "day",
+      "showCumulativeTimer": false,
+      "lastOccurredAt": "2026-12-20T14:02:18.127Z",
+      "storedColor": "#6b7280",
+      "useCategoryColor": true,
+      "goalSettings": {
+        "enabled": false,
+        "duration": 3600,
+        "count": 1,
+        "spanTargetType": "duration"
+      }
+    }
+  },
+  {
+    "_tag": "ActivityUpdated",
+    "activity": {
+      "id": "4f0ba3c2-eb2b-42a1-87cf-5a5dd58f0999",
+      "name": "Water",
+      "description": null,
+      "categoryId": null,
+      "labelIds": [],
+      "sortOrder": 0,
+      "color": "#6b7280",
+      "icon": "test",
+      "trackingType": "point",
+      "archived": false,
+      "unit": null,
+      "progress": {
+        "current": 2,
+        "target": null
+      },
+      "goal": null,
+      "goalProgress": null,
+      "period": "day",
+      "showCumulativeTimer": false,
+      "lastOccurredAt": "2026-12-20T14:02:18.138Z",
+      "storedColor": "#6b7280",
+      "useCategoryColor": true,
+      "goalSettings": {
+        "enabled": false,
+        "duration": 60,
+        "count": 1,
+        "spanTargetType": "duration"
+      }
+    }
+  },
+  {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "2c4db65c-e0a2-4d8d-a125-f9c03d125a78",
+      "workspaceId": "integration-ws-7155aa59-0087-4872-bec8-e2b1d2706eb1",
+      "occurredAt": "2026-12-20T14:02:18.138Z",
+      "actorId": null,
+      "origin": {
+        "kind": "integration",
+        "client": null
+      },
+      "cause": "session.mark",
+      "events": [
+        {
+          "id": "18625963-79d9-4b47-8d67-277228fd42f3",
+          "kind": "session.marked",
+          "data": {
+            "session": {
+              "id": "c1b83f5d-b4ba-485a-9952-5a8dfd908ee0",
+              "activity": {
+                "id": "4f0ba3c2-eb2b-42a1-87cf-5a5dd58f0999",
+                "name": "Water",
+                "color": "#6b7280",
+                "icon": "test"
+              },
+              "markedAt": "2026-12-20T14:02:18.138Z",
+              "memberIds": [
+                "user-1"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+]

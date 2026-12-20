@@ -1,20 +1,15 @@
-"""Derive Home Assistant bus events from the change between two workspace states.
-
-Events are computed from whole chunks rather than single messages: the server sends a switch
-between activities in one chunk, as ``SessionEnded`` then ``SessionStarted``, or, when others stay
-in the span the user left, a ``SessionStarted`` for it without the user and one for the new span.
-Deriving from the settled state turns either into one focus change instead of a stop followed by a
-start.
-
-Marks and schedule triggers are not derived: each comes from one message and is one event. A
-Snapshot holds neither, so a reconnect reports none.
-"""
+"""Translate an admitted action into member-specific Home Assistant events."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from datetime import datetime
+from functools import cache
+from pathlib import Path
 from typing import Any
+
+from jsonschema import Draft202012Validator
 
 from .const import (
     ATTR_ACTIVITY_DEVICE_ID,
@@ -22,15 +17,10 @@ from .const import (
     ATTR_ACTIVITY_NAME,
     ATTR_BEHAVIOR,
     ATTR_COLOR,
-    ATTR_INITIAL,
-    ATTR_KIND,
     ATTR_MARKED_AT,
     ATTR_MEMBER_IDS,
-    ATTR_OCCURRENCE_ID,
     ATTR_PINNED_AT,
     ATTR_PLACED_BY,
-    ATTR_PREVIOUS_ACTIVITY_ID,
-    ATTR_PREVIOUS_STATE,
     ATTR_SCHEDULE_ID,
     ATTR_SESSION_ID,
     ATTR_STARTED_AT,
@@ -41,40 +31,26 @@ from .const import (
     EVENT_ACTIVITY_MARKED,
     EVENT_ACTIVITY_PINNED,
     EVENT_ACTIVITY_UNPINNED,
-    EVENT_FOCUS_CHANGED,
+    EVENT_FOCUS_ACTION,
     EVENT_SCHEDULE_TRIGGERED,
+    EVENT_SESSION_JOINED,
+    EVENT_SESSION_LEFT,
+    EVENT_SESSION_REMOVED,
     EVENT_SESSION_STARTED,
     EVENT_SESSION_STOPPED,
     FOCUS_IDLE,
     FOCUS_LIVE,
     FOCUS_PINNED,
 )
-from .models import PointMark, ScheduleTrigger, WorkspaceState
+from .models import WorkspaceState, parse_color
 
 
-@dataclass(frozen=True, slots=True)
-class Focus:
-    """What the user is focused on: a live session beats a pin, which beats nothing.
-
-    The colour is part of it, so recolouring the focused activity updates lights too.
-    """
-
-    state: str
-    activity_id: str | None
-    color: tuple[int, ...] | None = None
-
-
-def focus_of(state: WorkspaceState) -> Focus:
-    """Return the focus for a state."""
-    if state.live_session is not None:
-        mode, activity_id = FOCUS_LIVE, state.live_session.activity_id
-    elif state.pinned is not None:
-        mode, activity_id = FOCUS_PINNED, state.pinned.activity_id
-    else:
-        return Focus(FOCUS_IDLE, None)
-    activity = state.activity(activity_id)
-    color = activity.color if activity else None
-    return Focus(mode, activity_id, tuple(color) if color else None)
+@cache
+def action_validator() -> Draft202012Validator:
+    """Load the hub's generated schema off the event loop during setup."""
+    return Draft202012Validator(
+        json.loads(Path(__file__).with_name("platform_schema.json").read_text())
+    )
 
 
 type Event = tuple[str, dict[str, Any]]
@@ -101,141 +77,190 @@ class EventBuilder:
             ATTR_WORKSPACE_DEVICE_ID: self._workspace_device_id(),
         }
 
-    def activity_data(
-        self, activity_id: str | None, *states: WorkspaceState | None
-    ) -> dict[str, Any]:
-        """Describe an activity, looking it up in the newest state that still has it.
-
-        An activity deleted or archived in the same chunk is still named from the older state.
-        """
-        activity = next(
-            (a for s in states if s and (a := s.activity(activity_id))), None
-        )
+    def _activity(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        activity_id = snapshot["id"]
         return {
             ATTR_ACTIVITY_ID: activity_id,
-            ATTR_ACTIVITY_DEVICE_ID: self._activity_device_id(activity_id)
-            if activity_id
-            else None,
-            ATTR_ACTIVITY_NAME: activity.name if activity else None,
-            ATTR_COLOR: activity.color if activity else None,
+            ATTR_ACTIVITY_DEVICE_ID: self._activity_device_id(activity_id),
+            ATTR_ACTIVITY_NAME: snapshot["name"],
+            ATTR_COLOR: parse_color(snapshot["color"]),
         }
 
-    def transitions(
-        self,
-        prev: WorkspaceState | None,
-        new: WorkspaceState,
-        marks: tuple[PointMark, ...],
-    ) -> list[Event]:
-        """Session, pin and mark events between two states.
-
-        With no previous state (the first snapshot) nothing has transitioned, so only marks are
-        reported. After a reconnect ``prev`` is the last state seen, so changes made while
-        disconnected are delivered.
-        """
+    def for_action(self, message: dict[str, Any], state: WorkspaceState) -> list[Event]:
+        """Translate in publication order, resolving lighting once for the whole action."""
+        if not action_validator().is_valid(message):
+            raise ValueError("Invalid platform action")
+        action = message["action"]
+        entries = action["events"]
+        if action["workspaceId"] != self._workspace_id:
+            raise ValueError("Unexpected workspace")
+        occurred = datetime.fromisoformat(action["occurredAt"])
+        context = {
+            **self._base,
+            "action_id": action["id"],
+            "cause": action["cause"],
+            "occurred_at": action["occurredAt"],
+        }
+        user = state.user_id
         events: list[Event] = []
-        if prev is not None:
-            before, after = prev.live_session, new.live_session
-            if before is not None and (after is None or after.id != before.id):
-                events.append(
-                    (
-                        EVENT_SESSION_STOPPED,
-                        {
-                            **self._base,
-                            **self.activity_data(before.activity_id, new, prev),
-                            ATTR_SESSION_ID: before.id,
-                            ATTR_STARTED_AT: before.started_at,
-                        },
+        seen: set[str] = set()
+        started = None
+        ended = None
+        switched = False
+        pin_changed = False
+        pinned = None
+        for entry in entries:
+            event_id = entry["id"]
+            if event_id in seen:
+                raise ValueError("Repeated transition")
+            seen.add(event_id)
+            data = entry["data"]
+            kind = entry["kind"]
+            base = {**context, "event_id": event_id}
+            if kind == "schedule.triggered":
+                if user in data["recipientIds"]:
+                    events.append(
+                        (
+                            EVENT_SCHEDULE_TRIGGERED,
+                            {
+                                **base,
+                                **self._activity(data["activity"]),
+                                ATTR_SCHEDULE_ID: data["scheduleId"],
+                                "timing": data["timing"],
+                                ATTR_BEHAVIOR: data["behavior"],
+                                ATTR_TRIGGERED_AT: context["occurred_at"],
+                            },
+                        )
                     )
-                )
-            if after is not None and (before is None or before.id != after.id):
-                events.append(
-                    (
-                        EVENT_SESSION_STARTED,
-                        {
-                            **self._base,
-                            **self.activity_data(after.activity_id, new, prev),
-                            ATTR_SESSION_ID: after.id,
-                            ATTR_STARTED_AT: after.started_at,
-                            ATTR_MEMBER_IDS: list(after.member_ids),
-                        },
+                continue
+            if kind == "board.pin_changed":
+                pin_changed = True
+                if data["previous"] is None and data["current"] is None:
+                    raise ValueError("Empty pin change")
+                for side, name in (
+                    ("previous", EVENT_ACTIVITY_UNPINNED),
+                    ("current", EVENT_ACTIVITY_PINNED),
+                ):
+                    pin = data[side]
+                    activity = (
+                        self._activity(pin["activity"]) if pin is not None else None
                     )
-                )
+                    if side == "current":
+                        pinned = activity
+                    if activity is not None:
+                        events.append(
+                            (
+                                name,
+                                {
+                                    **base,
+                                    **activity,
+                                    ATTR_PINNED_AT: pin["pinnedAt"],
+                                    ATTR_PLACED_BY: pin["placedBy"],
+                                },
+                            )
+                        )
+                continue
 
-            pin_before, pin_after = prev.pinned, new.pinned
-            before_id = pin_before.activity_id if pin_before else None
-            after_id = pin_after.activity_id if pin_after else None
-            if before_id is not None and before_id != after_id:
-                events.append(
-                    (
-                        EVENT_ACTIVITY_UNPINNED,
-                        {**self._base, **self.activity_data(before_id, new, prev)},
+            session = data["session"]
+            members = session["memberIds"]
+            session_id = session["id"]
+            activity = self._activity(session["activity"])
+            payload = {
+                **base,
+                **activity,
+                ATTR_SESSION_ID: session_id,
+                ATTR_MEMBER_IDS: members,
+            }
+            if kind == "session.marked":
+                if user in members:
+                    events.append(
+                        (
+                            EVENT_ACTIVITY_MARKED,
+                            {
+                                **payload,
+                                ATTR_MARKED_AT: session["markedAt"],
+                            },
+                        )
                     )
-                )
-            if pin_after is not None and after_id != before_id:
-                events.append(
-                    (
-                        EVENT_ACTIVITY_PINNED,
-                        {
-                            **self._base,
-                            **self.activity_data(after_id, new, prev),
-                            ATTR_PINNED_AT: pin_after.pinned_at,
-                            ATTR_PLACED_BY: pin_after.placed_by,
-                        },
-                    )
-                )
+                continue
+            payload[ATTR_STARTED_AT] = session["startedAt"]
+            match kind:
+                case "session.started":
+                    if user not in session["activeMemberIds"]:
+                        continue
+                    event = EVENT_SESSION_STARTED
+                    started = activity
+                case "session.member_joined" | "session.member_left":
+                    if data["memberId"] != user:
+                        continue
+                    if kind == "session.member_joined":
+                        event = EVENT_SESSION_JOINED
+                        payload["joined_at"] = data["joinedAt"]
+                        started = activity
+                    else:
+                        event = EVENT_SESSION_LEFT
+                        payload["left_at"] = data["leftAt"]
+                        ended = session_id
+                case "session.ended" | "session.removed":
+                    if user not in session["activeMemberIdsBefore"]:
+                        continue
+                    ended = session_id
+                    if kind == "session.ended":
+                        event = EVENT_SESSION_STOPPED
+                        payload["ended_at"] = data["endedAt"]
+                    else:
+                        event = EVENT_SESSION_REMOVED
+                        payload["removed_at"] = data["removedAt"]
+                case _:
+                    raise ValueError("Unknown transition")
+            if event in (
+                EVENT_SESSION_LEFT,
+                EVENT_SESSION_STOPPED,
+                EVENT_SESSION_REMOVED,
+            ):
+                payload["reason"] = data["reason"]
+                switched |= payload["reason"] == "switched"
+            events.append((event, payload))
 
-        events.extend(
-            (
-                EVENT_ACTIVITY_MARKED,
-                {
-                    **self._base,
-                    **self.activity_data(mark.activity_id, new, prev),
-                    ATTR_SESSION_ID: mark.id,
-                    ATTR_MARKED_AT: mark.marked_at,
-                    ATTR_MEMBER_IDS: list(mark.member_ids),
-                },
+        # A switch has one destination. Never turn off lights for an intermediate
+        # departure or a hidden destination. A pin cannot override a running session.
+        if started is not None:
+            focus, target = FOCUS_LIVE, started
+        elif switched or (state.live_session and state.live_session.id != ended):
+            return events
+        elif ended is not None or pin_changed:
+            if not pin_changed and state.pinned:
+                # A stop can reveal a pin that wasn't changed by this action.
+                activity_id = state.pinned.activity_id
+                row = state.activity(activity_id)
+                # State can overtake a delayed action. Never borrow a newer pin
+                # or use a missing activity as an instruction to switch off.
+                if (
+                    not row
+                    or not row.color
+                    or datetime.fromisoformat(state.pinned.pinned_at) > occurred
+                ):
+                    return events
+                pinned = {
+                    ATTR_ACTIVITY_ID: activity_id,
+                    ATTR_ACTIVITY_DEVICE_ID: self._activity_device_id(activity_id),
+                    ATTR_ACTIVITY_NAME: row.name,
+                    ATTR_COLOR: row.color,
+                }
+            focus, target = (
+                (FOCUS_PINNED, pinned)
+                if pinned
+                else (
+                    FOCUS_IDLE,
+                    {
+                        ATTR_ACTIVITY_ID: None,
+                        ATTR_ACTIVITY_DEVICE_ID: None,
+                        ATTR_ACTIVITY_NAME: None,
+                        ATTR_COLOR: None,
+                    },
+                )
             )
-            for mark in marks
-        )
+        else:
+            return events
+        events.append((EVENT_FOCUS_ACTION, {**context, **target, ATTR_STATE: focus}))
         return events
-
-    def schedule_triggered(
-        self, trigger: ScheduleTrigger, *states: WorkspaceState | None
-    ) -> Event:
-        """A schedule that pinned or queued its activity.
-
-        The kind and behavior are passed on as the server sent them, known to this client or not.
-        """
-        return (
-            EVENT_SCHEDULE_TRIGGERED,
-            {
-                **self._base,
-                **self.activity_data(trigger.activity_id, *states),
-                ATTR_SCHEDULE_ID: trigger.schedule_id,
-                ATTR_OCCURRENCE_ID: trigger.id,
-                ATTR_KIND: trigger.kind,
-                ATTR_BEHAVIOR: trigger.behavior,
-                ATTR_TRIGGERED_AT: trigger.triggered_at,
-            },
-        )
-
-    def focus_changed(
-        self,
-        focus: Focus,
-        previous: Focus | None,
-        state: WorkspaceState,
-        *,
-        initial: bool,
-    ) -> Event:
-        """A focus change, or the initial focus used to resync after a restart."""
-        return (
-            EVENT_FOCUS_CHANGED,
-            {
-                **self._base,
-                **self.activity_data(focus.activity_id, state),
-                ATTR_STATE: focus.state,
-                ATTR_PREVIOUS_STATE: previous.state if previous else None,
-                ATTR_PREVIOUS_ACTIVITY_ID: previous.activity_id if previous else None,
-                ATTR_INITIAL: initial,
-            },
-        )

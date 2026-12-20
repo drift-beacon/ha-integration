@@ -23,6 +23,9 @@ from .const import (
     EVENT_ACTIVITY_PINNED,
     EVENT_ACTIVITY_UNPINNED,
     EVENT_SCHEDULE_TRIGGERED,
+    EVENT_SESSION_JOINED,
+    EVENT_SESSION_LEFT,
+    EVENT_SESSION_REMOVED,
     EVENT_SESSION_STARTED,
     EVENT_SESSION_STOPPED,
     MODEL_ACTIVITY,
@@ -31,6 +34,9 @@ from .const import (
 # Trigger type -> (bus event, tracking types it applies to)
 TRIGGERS: dict[str, tuple[str, frozenset[str]]] = {
     "session_started": (EVENT_SESSION_STARTED, frozenset({"span"})),
+    "session_joined": (EVENT_SESSION_JOINED, frozenset({"span"})),
+    "session_left": (EVENT_SESSION_LEFT, frozenset({"span"})),
+    "session_removed": (EVENT_SESSION_REMOVED, frozenset({"span"})),
     "session_stopped": (EVENT_SESSION_STOPPED, frozenset({"span"})),
     "marked": (EVENT_ACTIVITY_MARKED, frozenset({"point"})),
     "pinned": (EVENT_ACTIVITY_PINNED, frozenset({"span", "point"})),

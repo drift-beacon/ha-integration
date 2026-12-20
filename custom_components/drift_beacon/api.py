@@ -354,23 +354,14 @@ class DriftBeaconClient:
         self,
         *,
         plugin_commands: bool = False,
-        schedule_events: bool = False,
         plugin_controls: bool = False,
     ) -> AsyncIterator[list[dict[str, Any]]]:
-        """Subscribe and yield each chunk (a list of messages); the first holds the Snapshot.
-
-        With ``plugin_commands``, the server also sends ``PluginCommands`` messages, with
-        ``schedule_events``, ``ScheduleTriggered`` messages, and with ``plugin_controls``,
-        ``PluginControls`` and ``PluginValues`` (servers from before any of them ignore the
-        request).
-        """
+        """Subscribe to workspace state and admitted actions on one connection."""
         request_id = self._allocate_id()
         self._subscription_id = request_id
-        params: dict[str, Any] = {}
+        params: dict[str, Any] = {"mode": "both"}
         if plugin_commands:
             params["pluginCommands"] = True
-        if schedule_events:
-            params["scheduleEvents"] = True
         if plugin_controls:
             params["pluginControls"] = True
         await self._send("Subscribe", params, request_id)

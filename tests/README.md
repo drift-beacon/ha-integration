@@ -21,6 +21,7 @@ plugin). Add `-k <name>` to select tests, or a file path to run one module.
 
 When the platform contract changes, copy the generated schema from
 `core/packages/platform-contract/schema.json` to `custom_components/drift_beacon/platform_schema.json`.
+Copy both JSON files in the adjacent `fixtures/` directory to `tests/custom_components/drift_beacon/platform-{valid,invalid}.json`. Check the semantic rules in `events.py` against the hub’s `semantics.ts` when these change.
 The wire regression uses the same `hub-wire.json` capture as Stream Deck.
 
 ## Layout

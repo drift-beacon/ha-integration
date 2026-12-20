@@ -270,6 +270,7 @@ async def test_marks_and_schedules_are_scoped_and_deduplicated(
         live_action(
             schedule_trigger("private", "reading", recipientIds=["other"]),
             action_id="foreign",
+            cause="schedule.fire",
         ),
         mark,
         mark,
@@ -361,9 +362,11 @@ async def test_malformed_action_is_atomic_and_does_not_poison_following_action(
         session_event(),
         schedule_trigger("morning", "reading", scheduleId=[], recipientIds=["other"]),
     )
-    await server.push(bad, live_action(session_event("marked", activity_id="water")))
+    mismatch = live_action(schedule_trigger("morning", "reading"), cause="session.mark")
+    await server.push(bad, mismatch, live_action(session_event("marked", activity_id="water")))
     await wait_for(lambda: len(events[EVENT_ACTIVITY_MARKED]) == 1)
     assert not events[EVENT_SESSION_STARTED]
+    assert not events[EVENT_SCHEDULE_TRIGGERED]
     assert not events[EVENT_FOCUS_ACTION]
     assert server.connections == 1
 

@@ -9,7 +9,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 from .const import (
     ATTR_ACTIVITY_DEVICE_ID,
@@ -48,9 +48,58 @@ from .models import WorkspaceState, parse_color
 @cache
 def action_validator() -> Draft202012Validator:
     """Load the hub's generated schema off the event loop during setup."""
-    return Draft202012Validator(
-        json.loads(Path(__file__).with_name("platform_schema.json").read_text())
-    )
+    schema = json.loads(Path(__file__).with_name("platform_schema.json").read_text())
+    schema["$defs"]["Instant"]["format"] = "instant"
+    checker = FormatChecker()
+
+    @checker.checks("instant", raises=ValueError)
+    def instant(value: str) -> bool:
+        return isinstance(value, str) and datetime.fromisoformat(value) is not None
+
+    return Draft202012Validator(schema, format_checker=checker)
+
+
+def validate_action(message: dict[str, Any]) -> None:
+    """Check the whole projection before any member filtering or device lookup."""
+    if not action_validator().is_valid(message):
+        raise ValueError("Invalid platform action")
+    action = message["action"]
+    firing = action["cause"] == "schedule.fire"
+    if firing and (action["origin"]["kind"] != "hub" or action["actorId"] is not None):
+        raise ValueError("Invalid schedule origin")
+    seen: set[str] = set()
+    for entry in action["events"]:
+        if entry["id"] in seen:
+            raise ValueError("Repeated transition")
+        seen.add(entry["id"])
+        kind, data = entry["kind"], entry["data"]
+        if kind == "schedule.triggered":
+            if not firing:
+                raise ValueError("Invalid schedule cause")
+        elif kind == "board.pin_changed":
+            previous, current = data["previous"], data["current"]
+            if (
+                previous
+                and current
+                and previous["activity"]["id"] == current["activity"]["id"]
+            ):
+                raise ValueError("Unchanged pin")
+        elif kind != "session.marked":
+            session = data["session"]
+            active = set(
+                session.get("activeMemberIds", session.get("activeMemberIdsBefore", []))
+            )
+            members = set(session["memberIds"])
+            if not active <= members:
+                raise ValueError("Invalid active members")
+            if "memberId" in data:
+                member = data["memberId"]
+                if member not in members or (member in active) != (
+                    kind == "session.member_joined"
+                ):
+                    raise ValueError("Invalid membership transition")
+            if data.get("switchedToSessionId") == session["id"]:
+                raise ValueError("Invalid switch destination")
 
 
 type Event = tuple[str, dict[str, Any]]
@@ -88,8 +137,7 @@ class EventBuilder:
 
     def for_action(self, message: dict[str, Any], state: WorkspaceState) -> list[Event]:
         """Translate in publication order, resolving lighting once for the whole action."""
-        if not action_validator().is_valid(message):
-            raise ValueError("Invalid platform action")
+        validate_action(message)
         action = message["action"]
         entries = action["events"]
         if action["workspaceId"] != self._workspace_id:
@@ -103,7 +151,6 @@ class EventBuilder:
         }
         user = state.user_id
         events: list[Event] = []
-        seen: set[str] = set()
         started = None
         ended = None
         switched = False
@@ -111,9 +158,6 @@ class EventBuilder:
         pinned = None
         for entry in entries:
             event_id = entry["id"]
-            if event_id in seen:
-                raise ValueError("Repeated transition")
-            seen.add(event_id)
             data = entry["data"]
             kind = entry["kind"]
             base = {**context, "event_id": event_id}
@@ -135,8 +179,6 @@ class EventBuilder:
                 continue
             if kind == "board.pin_changed":
                 pin_changed = True
-                if data["previous"] is None and data["current"] is None:
-                    raise ValueError("Empty pin change")
                 for side, name in (
                     ("previous", EVENT_ACTIVITY_UNPINNED),
                     ("current", EVENT_ACTIVITY_PINNED),

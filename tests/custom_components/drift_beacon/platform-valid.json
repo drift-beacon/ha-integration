@@ -1,0 +1,417 @@
+{
+  "switch": {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "a1",
+      "workspaceId": "w1",
+      "occurredAt": "2026-10-02T09:30:00.000Z",
+      "actorId": "m1",
+      "origin": {
+        "kind": "web"
+      },
+      "cause": "session.start",
+      "events": [
+        {
+          "id": "e1",
+          "kind": "session.started",
+          "data": {
+            "session": {
+              "id": "s2",
+              "activity": {
+                "id": "r",
+                "name": "Reading",
+                "color": "#82c8fc",
+                "icon": "book"
+              },
+              "startedAt": "2026-10-02T09:30:00.000Z",
+              "memberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ],
+              "activeMemberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ]
+            }
+          }
+        },
+        {
+          "id": "e2",
+          "kind": "session.member_left",
+          "data": {
+            "session": {
+              "id": "s1",
+              "activity": {
+                "id": "w",
+                "name": "Writing",
+                "color": "#ffc066",
+                "icon": "pencil"
+              },
+              "startedAt": "2026-10-02T09:00:00.000Z",
+              "memberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ],
+              "activeMemberIds": [
+                "m2",
+                "m3"
+              ]
+            },
+            "memberId": "m1",
+            "leftAt": "2026-10-02T09:30:00.000Z",
+            "reason": "switched",
+            "switchedToSessionId": "s2"
+          }
+        },
+        {
+          "id": "e3",
+          "kind": "session.member_left",
+          "data": {
+            "session": {
+              "id": "s1",
+              "activity": {
+                "id": "w",
+                "name": "Writing",
+                "color": "#ffc066",
+                "icon": "pencil"
+              },
+              "startedAt": "2026-10-02T09:00:00.000Z",
+              "memberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ],
+              "activeMemberIds": [
+                "m3"
+              ]
+            },
+            "memberId": "m2",
+            "leftAt": "2026-10-02T09:30:00.000Z",
+            "reason": "switched",
+            "switchedToSessionId": "s2"
+          }
+        },
+        {
+          "id": "e4",
+          "kind": "session.ended",
+          "data": {
+            "session": {
+              "id": "s1",
+              "activity": {
+                "id": "w",
+                "name": "Writing",
+                "color": "#ffc066",
+                "icon": "pencil"
+              },
+              "startedAt": "2026-10-02T09:00:00.000Z",
+              "memberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ],
+              "activeMemberIdsBefore": [
+                "m3"
+              ]
+            },
+            "endedAt": "2026-10-02T09:30:00.000Z",
+            "reason": "switched",
+            "switchedToSessionId": "s2"
+          }
+        }
+      ]
+    }
+  },
+  "mark": {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "a2",
+      "workspaceId": "w1",
+      "occurredAt": "2026-10-02T09:30:00.000Z",
+      "actorId": "m1",
+      "origin": {
+        "kind": "web"
+      },
+      "cause": "session.mark",
+      "events": [
+        {
+          "id": "e6",
+          "kind": "session.marked",
+          "data": {
+            "session": {
+              "id": "p",
+              "activity": {
+                "id": "r",
+                "name": "Reading",
+                "color": "#82c8fc",
+                "icon": "book"
+              },
+              "markedAt": "2026-10-02T09:30:00.000Z",
+              "memberIds": [
+                "m1"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "rejoin": {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "a3",
+      "workspaceId": "w1",
+      "occurredAt": "2026-10-02T09:30:00.000Z",
+      "actorId": "m1",
+      "origin": {
+        "kind": "web"
+      },
+      "cause": "session.join",
+      "events": [
+        {
+          "id": "e7",
+          "kind": "session.member_joined",
+          "data": {
+            "session": {
+              "id": "s1",
+              "activity": {
+                "id": "w",
+                "name": "Writing",
+                "color": "#ffc066",
+                "icon": "pencil"
+              },
+              "startedAt": "2026-10-02T09:00:00.000Z",
+              "memberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ],
+              "activeMemberIds": [
+                "m1"
+              ]
+            },
+            "memberId": "m1",
+            "joinedAt": "2026-10-02T09:30:00.000Z"
+          }
+        }
+      ]
+    }
+  },
+  "emptySpan": {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "a4",
+      "workspaceId": "w1",
+      "occurredAt": "2026-10-02T09:30:00.000Z",
+      "actorId": "m1",
+      "origin": {
+        "kind": "web"
+      },
+      "cause": "session.leave",
+      "events": [
+        {
+          "id": "e8",
+          "kind": "session.member_left",
+          "data": {
+            "session": {
+              "id": "s1",
+              "activity": {
+                "id": "w",
+                "name": "Writing",
+                "color": "#ffc066",
+                "icon": "pencil"
+              },
+              "startedAt": "2026-10-02T09:00:00.000Z",
+              "memberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ],
+              "activeMemberIds": []
+            },
+            "memberId": "m1",
+            "leftAt": "2026-10-02T09:30:00.000Z",
+            "reason": "left"
+          }
+        }
+      ]
+    }
+  },
+  "delete": {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "a5",
+      "workspaceId": "w1",
+      "occurredAt": "2026-10-02T09:30:00.000Z",
+      "actorId": "m1",
+      "origin": {
+        "kind": "web"
+      },
+      "cause": "activity.delete",
+      "events": [
+        {
+          "id": "e9",
+          "kind": "session.removed",
+          "data": {
+            "session": {
+              "id": "s1",
+              "activity": {
+                "id": "w",
+                "name": "Writing",
+                "color": "#ffc066",
+                "icon": "pencil"
+              },
+              "startedAt": "2026-10-02T09:00:00.000Z",
+              "memberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ],
+              "activeMemberIdsBefore": [
+                "m3"
+              ]
+            },
+            "removedAt": "2026-10-02T09:30:00.000Z",
+            "reason": "deleted"
+          }
+        }
+      ]
+    }
+  },
+  "privateSchedule": {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "a6",
+      "workspaceId": "w1",
+      "occurredAt": "2026-10-02T09:30:00.000Z",
+      "actorId": null,
+      "origin": {
+        "kind": "hub"
+      },
+      "cause": "schedule.fire",
+      "events": [
+        {
+          "id": "e5",
+          "kind": "board.pin_changed",
+          "data": {
+            "previous": {
+              "activity": {
+                "id": "w",
+                "name": "Writing",
+                "color": "#ffc066",
+                "icon": "pencil"
+              },
+              "pinnedAt": "2026-10-02T09:00:00.000Z",
+              "placedBy": "m1"
+            },
+            "current": {
+              "activity": {
+                "id": "r",
+                "name": "Reading",
+                "color": "#82c8fc",
+                "icon": "book"
+              },
+              "pinnedAt": "2026-10-02T09:30:00.000Z",
+              "placedBy": null
+            }
+          }
+        },
+        {
+          "id": "e10",
+          "kind": "schedule.triggered",
+          "data": {
+            "activity": {
+              "id": "r",
+              "name": "Reading",
+              "color": "#82c8fc",
+              "icon": "book"
+            },
+            "scheduleId": "q1",
+            "timing": "since_last",
+            "behavior": "pin",
+            "recipientIds": [
+              "m1"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "sharedSchedule": {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "a7",
+      "workspaceId": "w1",
+      "occurredAt": "2026-10-02T09:30:00.000Z",
+      "actorId": null,
+      "origin": {
+        "kind": "hub"
+      },
+      "cause": "schedule.fire",
+      "events": [
+        {
+          "id": "e11",
+          "kind": "schedule.triggered",
+          "data": {
+            "activity": {
+              "id": "r",
+              "name": "Reading",
+              "color": "#82c8fc",
+              "icon": "book"
+            },
+            "scheduleId": "q1",
+            "timing": "since_last",
+            "behavior": "queue_front",
+            "recipientIds": [
+              "m1",
+              "m2"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "stop": {
+    "_tag": "PlatformAction",
+    "action": {
+      "id": "a8",
+      "workspaceId": "w1",
+      "occurredAt": "2026-10-02T09:30:00.000Z",
+      "actorId": "m1",
+      "origin": {
+        "kind": "web"
+      },
+      "cause": "session.stop",
+      "events": [
+        {
+          "id": "e12",
+          "kind": "session.ended",
+          "data": {
+            "session": {
+              "id": "s1",
+              "activity": {
+                "id": "w",
+                "name": "Writing",
+                "color": "#ffc066",
+                "icon": "pencil"
+              },
+              "startedAt": "2026-10-02T09:00:00.000Z",
+              "memberIds": [
+                "m1",
+                "m2",
+                "m3"
+              ],
+              "activeMemberIdsBefore": [
+                "m3"
+              ]
+            },
+            "endedAt": "2026-10-02T09:30:00.000Z",
+            "reason": "stopped"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -79,10 +79,10 @@ def live_action(
         "action": {
             "id": action_id,
             "workspaceId": WORKSPACE_ID,
-            "actorId": USER_ID,
+            "actorId": None if cause == "schedule.fire" else USER_ID,
             "occurredAt": NOW,
             "cause": cause,
-            "origin": {"kind": "web"},
+            "origin": {"kind": "hub" if cause == "schedule.fire" else "web"},
             "events": [
                 {"id": f"{action_id}-{i}", **event} for i, event in enumerate(events)
             ],
@@ -118,7 +118,7 @@ def session_event(
         if kind in ("ended", "removed"):
             session["activeMemberIdsBefore"] = [user]
         else:
-            session["activeMemberIds"] = [user] if kind != "member_left" else ["other"]
+            session["activeMemberIds"] = [user] if kind != "member_left" else []
     return {"kind": "session." + kind, "data": {"session": session, **fields}}
 
 

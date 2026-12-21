@@ -12,6 +12,7 @@ From the repository root (the plugin version pins Home Assistant 2026.9.3 and ne
 ```sh
 uv run --no-project --python 3.14 \
   --with pytest-homeassistant-custom-component==0.13.366 \
+  --with habluetooth==6.26.11 \
   --with jsonschema==4.25.1 \
   env PYTHONPATH=. pytest -q tests
 ```

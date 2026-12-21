@@ -9,6 +9,6 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/drift-beacon/ha-integration/issues",
   "requirements": ["jsonschema==4.25.1"],
-  "version": "0.3.1",
+  "version": "0.3.2",
   "zeroconf": ["_drift-beacon._tcp.local."]
 }

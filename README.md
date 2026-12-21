@@ -1,7 +1,11 @@
 # Drift Beacon integration
 
 Connects Home Assistant to one Drift Beacon workspace, acting for the user who owns the
-API key. Requires Home Assistant 2026.9 or later and a Drift Beacon server ([drift-beacon/ha-app](https://github.com/drift-beacon/ha-app))
+API key. Integration 0.3.2 requires Home Assistant 2026.9 or later and
+[Drift Beacon hub](https://github.com/drift-beacon/ha-app) 0.4.1 or later.
+
+Mobile 1.2.0 still syncs sessions and pins, but changes made on that version do not trigger
+live Home Assistant automations. Use the hub dashboard for these actions until you update to mobile 1.2.1 or later.
 
 ## Install
 
